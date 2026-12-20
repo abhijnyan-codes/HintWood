@@ -1,6 +1,9 @@
+
 import { useEffect, useState } from "react";
 import { socket } from "./lib/socket";
 import { getAnonId } from "./lib/anonId";
+
+import HomePage from "./HomePage";
 import LandingScreen from "./components/LandingScreen";
 import LobbyScreen from "./components/LobbyScreen";
 import MovieSearchScreen from "./components/MovieSearchScreen";
@@ -13,16 +16,21 @@ function App() {
   const [myAnonId] = useState(() => getAnonId());
   const [guessError, setGuessError] = useState(null);
 
+  // Controls navigation between homepage and room entry
+  const [showRoomEntry, setShowRoomEntry] = useState(false);
+
   useEffect(() => {
     function onRoomState(newRoom) {
       setRoom(newRoom);
     }
+
     function onRoomError({ message }) {
       alert(message);
     }
+
     function onGuessError({ message }) {
       setGuessError(message);
-      setTimeout(() => setGuessError(null), 4000); // auto-dismiss
+      setTimeout(() => setGuessError(null), 4000);
     }
 
     socket.on("room:state", onRoomState);
@@ -37,19 +45,33 @@ function App() {
   }, []);
 
   function handleCreateRoom(name, settings) {
-    socket.emit("room:create", { name, anonId: myAnonId, settings });
+    socket.emit("room:create", {
+      name,
+      anonId: myAnonId,
+      settings,
+    });
   }
 
   function handleJoinRoom(name, code) {
-    socket.emit("room:join", { code, name, anonId: myAnonId });
+    socket.emit("room:join", {
+      code,
+      name,
+      anonId: myAnonId,
+    });
   }
 
   function handleStartGame() {
-    socket.emit("game:start", { code: room.code, anonId: myAnonId });
+    socket.emit("game:start", {
+      code: room.code,
+      anonId: myAnonId,
+    });
   }
 
   function handlePlayAgain() {
-    socket.emit("game:playAgain", { code: room.code, anonId: myAnonId });
+    socket.emit("game:playAgain", {
+      code: room.code,
+      anonId: myAnonId,
+    });
   }
 
   function handleBack() {
@@ -66,20 +88,43 @@ function App() {
   }
 
   function handleSubmitGuess(text) {
-    socket.emit("guess:submit", { code: room.code, anonId: myAnonId, text });
+    socket.emit("guess:submit", {
+      code: room.code,
+      anonId: myAnonId,
+      text,
+    });
   }
 
   function handleRevealHint(hintIndex) {
-    socket.emit("hint:reveal", { code: room.code, anonId: myAnonId, hintIndex });
+    socket.emit("hint:reveal", {
+      code: room.code,
+      anonId: myAnonId,
+      hintIndex,
+    });
   }
 
   function handleRequestBonus() {
-    socket.emit("bonus:request", { code: room.code, anonId: myAnonId });
+    socket.emit("bonus:request", {
+      code: room.code,
+      anonId: myAnonId,
+    });
   }
 
+  // Homepage and room entry
   if (!room) {
+    if (!showRoomEntry) {
+      return (
+        <HomePage
+          onPlayNow={() => setShowRoomEntry(true)}
+        />
+      );
+    }
+
     return (
-      <LandingScreen onCreateRoom={handleCreateRoom} onJoinRoom={handleJoinRoom} />
+      <LandingScreen
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+      />
     );
   }
 
@@ -101,7 +146,11 @@ function App() {
     const isGiver = giver?.anonId === myAnonId;
 
     if (isGiver) {
-      return <MovieSearchScreen onStartRound={handleStartRound} />;
+      return (
+        <MovieSearchScreen
+          onStartRound={handleStartRound}
+        />
+      );
     }
 
     return (
@@ -112,9 +161,11 @@ function App() {
         >
           movie_filter
         </span>
+
         <h2 className="font-headline-md text-2xl mb-2">
           Waiting for {giver?.name || "the giver"}...
         </h2>
+
         <p className="text-on-surface-variant font-body-md italic">
           They are picking a movie and crafting hints.
         </p>
@@ -147,7 +198,12 @@ function App() {
   }
 
   if (room.phase === "roundend") {
-    return <RoundEndScreen result={room.lastRoundResult} players={room.players} />;
+    return (
+      <RoundEndScreen
+        result={room.lastRoundResult}
+        players={room.players}
+      />
+    );
   }
 
   if (room.phase === "gameover") {
