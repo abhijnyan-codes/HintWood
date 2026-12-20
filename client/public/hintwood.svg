@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Primary Antique Metallic Gold -->
+    <linearGradient id="antique-gold" x1="146" y1="150" x2="366" y2="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E5C267"/>
+      <stop offset="50%" stop-color="#D6AD42"/>
+      <stop offset="100%" stop-color="#A98B43"/>
+    </linearGradient>
+
+    <!-- Restrained Champagne-Gold Edge Highlight -->
+    <linearGradient id="champagne-highlight" x1="146" y1="160" x2="366" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F1DC9B"/>
+      <stop offset="100%" stop-color="#D6AD42"/>
+    </linearGradient>
+
+    <!-- True Transparent Cutout Mask: Top Bar -->
+    <mask id="mask-clapper-top">
+      <rect width="512" height="512" fill="white"/>
+      <polygon points="168,181 190,181 178,205 156,205" fill="black"/>
+      <polygon points="212,181 234,181 222,205 200,205" fill="black"/>
+      <polygon points="256,181 278,181 266,205 244,205" fill="black"/>
+      <polygon points="300,181 322,181 310,205 288,205" fill="black"/>
+    </mask>
+
+    <!-- True Transparent Cutout Mask: Lower Base -->
+    <mask id="mask-clapper-base">
+      <rect width="512" height="512" fill="white"/>
+      <polygon points="178,223 200,223 188,247 166,247" fill="black"/>
+      <polygon points="222,223 244,223 232,247 210,247" fill="black"/>
+      <polygon points="266,223 288,223 276,247 254,247" fill="black"/>
+      <polygon points="310,223 332,223 320,247 298,247" fill="black"/>
+      <rect x="150" y="254" width="212" height="6" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- Centered Clapperboard Emblem (Transparent Background) -->
+  <g id="clapperboard-emblem">
+    <!-- Hinged Top Bar (Rotated -13deg around hinge pivot) -->
+    <g id="clapper-top" transform="rotate(-13 148 214)">
+      <rect x="146" y="176" width="220" height="34" rx="3" fill="url(#antique-gold)" stroke="url(#champagne-highlight)" stroke-width="1.5" mask="url(#mask-clapper-top)"/>
+    </g>
+
+    <!-- Lower Clapperboard Base -->
+    <g id="clapper-base">
+      <rect x="146" y="218" width="220" height="152" rx="4" fill="url(#antique-gold)" stroke="url(#champagne-highlight)" stroke-width="1.5" mask="url(#mask-clapper-base)"/>
+    </g>
+  </g>
+</svg>
