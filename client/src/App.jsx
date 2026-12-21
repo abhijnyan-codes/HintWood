@@ -4,6 +4,7 @@ import { socket } from "./lib/socket";
 import { getAnonId } from "./lib/anonId";
 
 import HomePage from "./HomePage";
+import GameSelection from "./components/GameSelection";
 import LandingScreen from "./components/LandingScreen";
 import LobbyScreen from "./components/LobbyScreen";
 import MovieSearchScreen from "./components/MovieSearchScreen";
@@ -16,8 +17,12 @@ function App() {
   const [myAnonId] = useState(() => getAnonId());
   const [guessError, setGuessError] = useState(null);
 
-  // Controls navigation between homepage and room entry
+  // Homepage → Game Selection → Room Entry
+  const [showGameSelection, setShowGameSelection] = useState(false);
   const [showRoomEntry, setShowRoomEntry] = useState(false);
+
+  // Default game
+  const [selectedGame, setSelectedGame] = useState("dumb-charades");
 
   useEffect(() => {
     function onRoomState(newRoom) {
@@ -110,24 +115,45 @@ function App() {
     });
   }
 
-  // Homepage and room entry
-  if (!room) {
-    if (!showRoomEntry) {
-      return (
-        <HomePage
-          onPlayNow={() => setShowRoomEntry(true)}
-        />
-      );
-    }
-
+  // Homepage
+  if (!room && !showGameSelection && !showRoomEntry) {
     return (
-      <LandingScreen
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
+      <HomePage
+        onPlayNow={() => setShowGameSelection(true)}
       />
     );
   }
 
+  // Game Selection
+  if (!room && showGameSelection) {
+    return (
+      <GameSelection
+        onContinue={(game) => {
+          setSelectedGame(game.id);
+          setShowGameSelection(false);
+          setShowRoomEntry(true);
+        }}
+        onBack={() => setShowGameSelection(false)}
+      />
+    );
+  }
+
+  // Create / Join Room
+  if (!room && showRoomEntry) {
+    return (
+      <LandingScreen
+        selectedGame={selectedGame}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onBack={() => {
+          setShowRoomEntry(false);
+          setShowGameSelection(true);
+        }}
+      />
+    );
+  }
+
+  // Existing multiplayer game logic
   const isHost = room.players[0]?.anonId === myAnonId;
 
   if (room.phase === "lobby") {
