@@ -1,13 +1,20 @@
 
 import { useEffect, useState } from "react";
+
 import { socket } from "./lib/socket";
 import { getAnonId } from "./lib/anonId";
 
 import HomePage from "./HomePage";
 import GameSelection from "./components/GameSelection";
-import LandingScreen from "./components/LandingScreen";
-import LobbyScreen from "./components/LobbyScreen";
+
+import CreateRoomScreen from "./components/room/CreateRoomScreen";
+import JoinRoomScreen from "./components/room/JoinRoomScreen";
+import RoomLobbyScreen from "./components/room/RoomLobbyScreen";
+
 import MovieSearchScreen from "./components/MovieSearchScreen";
+import CluePreparationScreen from "./components/CluePreparationScreen";
+import WaitingScreen from "./components/WaitingScreen";
+
 import GameplayScreen from "./components/GameplayScreen";
 import RoundEndScreen from "./components/RoundEndScreen";
 import GameOverScreen from "./components/GameOverScreen";
@@ -15,75 +22,233 @@ import GameOverScreen from "./components/GameOverScreen";
 function App() {
   const [room, setRoom] = useState(null);
   const [myAnonId] = useState(() => getAnonId());
+
   const [guessError, setGuessError] = useState(null);
+  const [connectionError, setConnectionError] = useState("");
 
-  // Homepage → Game Selection → Room Entry
-  const [showGameSelection, setShowGameSelection] = useState(false);
-  const [showRoomEntry, setShowRoomEntry] = useState(false);
+  // Navigation
+  const [screen, setScreen] = useState("home");
+  const [roomEntryMode, setRoomEntryMode] = useState("create");
 
-  // Default game
+  // Selected game
   const [selectedGame, setSelectedGame] = useState("dumb-charades");
+  const [selectedFilm, setSelectedFilm] = useState(null);
+
+  // ------------------------------------
+  // SOCKET LISTENERS
+  // ------------------------------------
 
   useEffect(() => {
+    function onConnect() {
+      console.log("Socket connected:", socket.id);
+      setConnectionError("");
+    }
+
+    function onDisconnect(reason) {
+      console.log("Socket disconnected:", reason);
+      setConnectionError("Connection lost. Reconnecting...");
+    }
+
+    function onConnectError(error) {
+      console.error("Socket connection error:", error);
+      setConnectionError("Unable to connect to the game server.");
+    }
+
     function onRoomState(newRoom) {
+      console.log("Room state received:", newRoom);
+
+      if (!newRoom) {
+        console.error("Received empty room state");
+        return;
+      }
+
       setRoom(newRoom);
+      setScreen((currentScreen) =>
+        currentScreen === "clue-preparation" && newRoom.phase === "picking"
+          ? "clue-preparation"
+          : "lobby"
+      );
+      setConnectionError("");
     }
 
-    function onRoomError({ message }) {
-      alert(message);
+    function onRoomError(error = {}) {
+      console.error("Room error:", error);
+
+      alert(
+        error.message ||
+        "Unable to create or join room. Please try again."
+      );
     }
 
-    function onGuessError({ message }) {
-      setGuessError(message);
-      setTimeout(() => setGuessError(null), 4000);
+    function onGuessError(error = {}) {
+      setGuessError(
+        error.message || "Unable to submit guess."
+      );
+
+      setTimeout(() => {
+        setGuessError(null);
+      }, 4000);
     }
+
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
 
     socket.on("room:state", onRoomState);
     socket.on("room:error", onRoomError);
     socket.on("guess:error", onGuessError);
 
+    if (socket.connected) {
+      onConnect();
+    }
+
     return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
+
       socket.off("room:state", onRoomState);
       socket.off("room:error", onRoomError);
       socket.off("guess:error", onGuessError);
     };
   }, []);
 
-  function handleCreateRoom(name, settings) {
-    socket.emit("room:create", {
-      name,
-      anonId: myAnonId,
-      settings,
-    });
+  // ------------------------------------
+  // NAVIGATION
+  // ------------------------------------
+
+  function handlePlayNow() {
+    setScreen("game-selection");
   }
+
+  function handleGameContinue(game) {
+    if (!game?.id) {
+      console.error("Invalid game selected:", game);
+      return;
+    }
+
+    setSelectedGame(game.id);
+    setRoomEntryMode("create");
+    setScreen("room-entry");
+  }
+
+  function handleBackToHome() {
+    setRoom(null);
+    setGuessError(null);
+    setScreen("home");
+  }
+
+  function handleBackToGameSelection() {
+    setScreen("game-selection");
+  }
+
+  function handleContinueToHints(film) {
+    if (!film?.id) {
+      console.error("Invalid film selected:", film);
+      return;
+    }
+
+    setSelectedFilm(film);
+    setScreen("clue-preparation");
+  }
+
+  function handleBackToMovieSearch() {
+    setScreen("lobby");
+  }
+
+  // ------------------------------------
+  // CREATE ROOM
+  // ------------------------------------
+
+  function handleCreateRoom(name, settings) {
+    if (!socket.connected) {
+      alert("Not connected to the server. Please try again.");
+      return;
+    }
+
+    if (!name?.trim()) {
+      alert("Please enter your nickname.");
+      return;
+    }
+
+    socket.emit("room:create", {
+      name: name.trim(),
+      anonId: myAnonId,
+      settings: {
+        ...settings,
+        gameId: selectedGame,
+      },
+    });
+
+    console.log("Room creation requested");
+  }
+
+  // ------------------------------------
+  // JOIN ROOM
+  // ------------------------------------
 
   function handleJoinRoom(name, code) {
+    if (!socket.connected) {
+      alert("Not connected to the server. Please try again.");
+      return;
+    }
+
+    if (!name?.trim() || !code?.trim()) {
+      alert("Please enter your nickname and room code.");
+      return;
+    }
+
     socket.emit("room:join", {
-      code,
-      name,
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
       anonId: myAnonId,
     });
   }
 
+  // ------------------------------------
+  // START GAME
+  // ------------------------------------
+
   function handleStartGame() {
+    if (!room) return;
+
     socket.emit("game:start", {
       code: room.code,
       anonId: myAnonId,
     });
   }
 
+  // ------------------------------------
+  // PLAY AGAIN
+  // ------------------------------------
+
   function handlePlayAgain() {
+    if (!room) return;
+
     socket.emit("game:playAgain", {
       code: room.code,
       anonId: myAnonId,
     });
   }
 
-  function handleBack() {
+  // ------------------------------------
+  // LEAVE ROOM
+  // ------------------------------------
+
+  function handleLeaveRoom() {
     setRoom(null);
+    setGuessError(null);
+    setRoomEntryMode("create");
+    setScreen("game-selection");
   }
 
+  // ------------------------------------
+  // START ROUND
+  // ------------------------------------
+
   function handleStartRound(payload) {
+    if (!room || !payload) return;
+
     socket.emit("game:startRound", {
       code: room.code,
       anonId: myAnonId,
@@ -92,7 +257,13 @@ function App() {
     });
   }
 
+  // ------------------------------------
+  // SUBMIT GUESS
+  // ------------------------------------
+
   function handleSubmitGuess(text) {
+    if (!room) return;
+
     socket.emit("guess:submit", {
       code: room.code,
       anonId: myAnonId,
@@ -100,7 +271,13 @@ function App() {
     });
   }
 
+  // ------------------------------------
+  // REVEAL HINT
+  // ------------------------------------
+
   function handleRevealHint(hintIndex) {
+    if (!room) return;
+
     socket.emit("hint:reveal", {
       code: room.code,
       anonId: myAnonId,
@@ -108,145 +285,214 @@ function App() {
     });
   }
 
+  // ------------------------------------
+  // REQUEST BONUS
+  // ------------------------------------
+
   function handleRequestBonus() {
+    if (!room) return;
+
     socket.emit("bonus:request", {
       code: room.code,
       anonId: myAnonId,
     });
   }
 
-  // Homepage
-  if (!room && !showGameSelection && !showRoomEntry) {
+  // ====================================
+  // HOME PAGE
+  // ====================================
+
+  if (screen === "home") {
     return (
-      <HomePage
-        onPlayNow={() => setShowGameSelection(true)}
-      />
+      <>
+        {connectionError && (
+          <div className="fixed top-3 left-1/2 z-50 -translate-x-1/2 rounded bg-red-900 px-4 py-2 text-sm text-white">
+            {connectionError}
+          </div>
+        )}
+
+        <HomePage onPlayNow={handlePlayNow} />
+      </>
     );
   }
 
-  // Game Selection
-  if (!room && showGameSelection) {
+  // ====================================
+  // GAME SELECTION
+  // ====================================
+
+  if (screen === "game-selection") {
     return (
       <GameSelection
-        onContinue={(game) => {
-          setSelectedGame(game.id);
-          setShowGameSelection(false);
-          setShowRoomEntry(true);
-        }}
-        onBack={() => setShowGameSelection(false)}
+        onContinue={handleGameContinue}
+        onBack={handleBackToHome}
       />
     );
   }
 
-  // Create / Join Room
-  if (!room && showRoomEntry) {
+  // ====================================
+  // CREATE ROOM
+  // ====================================
+
+  if (
+    screen === "room-entry" &&
+    roomEntryMode === "create"
+  ) {
     return (
-      <LandingScreen
+      <CreateRoomScreen
         selectedGame={selectedGame}
         onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
-        onBack={() => {
-          setShowRoomEntry(false);
-          setShowGameSelection(true);
-        }}
+        onModeChange={setRoomEntryMode}
+        onBack={handleBackToGameSelection}
       />
     );
   }
 
-  // Existing multiplayer game logic
-  const isHost = room.players[0]?.anonId === myAnonId;
+  // ====================================
+  // JOIN ROOM
+  // ====================================
 
-  if (room.phase === "lobby") {
+  if (
+    screen === "room-entry" &&
+    roomEntryMode === "join"
+  ) {
     return (
-      <LobbyScreen
-        room={room}
-        isHost={isHost}
-        onStartGame={handleStartGame}
-        onBack={handleBack}
+      <JoinRoomScreen
+        selectedGame={selectedGame}
+        onJoinRoom={handleJoinRoom}
+        onModeChange={setRoomEntryMode}
+        onBack={handleBackToGameSelection}
       />
     );
   }
 
-  if (room.phase === "picking") {
-    const giver = room.players[room.giverIndex];
-    const isGiver = giver?.anonId === myAnonId;
+  // ====================================
+  // ROOM LOBBY AND GAME
+  // ====================================
 
-    if (isGiver) {
+  if ((screen === "lobby" || screen === "clue-preparation") && room) {
+    const isHost =
+      room.players?.[0]?.anonId === myAnonId;
+
+    // --------------------------------
+    // ROOM LOBBY
+    // --------------------------------
+
+    if (room.phase === "lobby") {
       return (
-        <MovieSearchScreen
-          onStartRound={handleStartRound}
+        <RoomLobbyScreen
+          room={room}
+          myAnonId={myAnonId}
+          isHost={isHost}
+          onStartGame={handleStartGame}
+          onLeaveRoom={handleLeaveRoom}
         />
       );
     }
 
+    // --------------------------------
+    // MOVIE SELECTION
+    // --------------------------------
+
+    if (room.phase === "picking") {
+      const giver = room.players?.[room.giverIndex];
+      const isGiver = giver?.anonId === myAnonId;
+
+      // Player selecting the film and preparing the round clues
+      if (isGiver) {
+        if (screen === "clue-preparation") {
+          return (
+            <CluePreparationScreen
+              selectedFilm={selectedFilm}
+              onBack={handleBackToMovieSearch}
+              onStartRound={handleStartRound}
+            />
+          );
+        }
+
+        return (
+          <MovieSearchScreen
+            onContinueToHints={handleContinueToHints}
+          />
+        );
+      }
+
+      // All other players wait here
+      return (
+        <WaitingScreen
+          room={room}
+          giver={giver}
+          myAnonId={myAnonId}
+        />
+      );
+    }
+
+    // --------------------------------
+    // GAMEPLAY
+    // --------------------------------
+
+    if (room.phase === "guessing") {
+      const giver = room.players?.[room.giverIndex];
+      const isGiver = giver?.anonId === myAnonId;
+
+      return (
+        <GameplayScreen
+          role={isGiver ? "giver" : "guesser"}
+          movieTitle={room.movieTitle}
+          hints={room.hints}
+          revealedHints={room.revealedHints}
+          roundStartedAt={room.roundStartedAt}
+          guesses={room.guesses}
+          players={room.players}
+          myAnonId={myAnonId}
+          round={room.round}
+          maxRounds={room.maxRounds}
+          onSubmitGuess={handleSubmitGuess}
+          onRevealHint={handleRevealHint}
+          onRequestBonus={handleRequestBonus}
+          guessError={guessError}
+        />
+      );
+    }
+
+    // --------------------------------
+    // ROUND END
+    // --------------------------------
+
+    if (room.phase === "roundend") {
+      return (
+        <RoundEndScreen
+          result={room.lastRoundResult}
+          players={room.players}
+        />
+      );
+    }
+
+    // --------------------------------
+    // GAME OVER
+    // --------------------------------
+
+    if (room.phase === "gameover") {
+      return (
+        <GameOverScreen
+          players={room.players}
+          isHost={isHost}
+          onPlayAgain={handlePlayAgain}
+        />
+      );
+    }
+
+    // --------------------------------
+    // UNKNOWN PHASE
+    // --------------------------------
+
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center text-on-surface">
-        <span
-          className="material-symbols-outlined text-primary text-6xl mb-4 animate-pulse"
-          style={{ fontVariationSettings: "'FILL' 1" }}
-        >
-          movie_filter
-        </span>
-
-        <h2 className="font-headline-md text-2xl mb-2">
-          Waiting for {giver?.name || "the giver"}...
-        </h2>
-
-        <p className="text-on-surface-variant font-body-md italic">
-          They are picking a movie and crafting hints.
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-background text-on-surface">
+        <p>Game phase "{room.phase}" — not built yet.</p>
       </div>
     );
   }
 
-  if (room.phase === "guessing") {
-    const giver = room.players[room.giverIndex];
-    const isGiver = giver?.anonId === myAnonId;
-
-    return (
-      <GameplayScreen
-        role={isGiver ? "giver" : "guesser"}
-        movieTitle={room.movieTitle}
-        hints={room.hints}
-        revealedHints={room.revealedHints}
-        roundStartedAt={room.roundStartedAt}
-        guesses={room.guesses}
-        players={room.players}
-        myAnonId={myAnonId}
-        round={room.round}
-        maxRounds={room.maxRounds}
-        onSubmitGuess={handleSubmitGuess}
-        onRevealHint={handleRevealHint}
-        onRequestBonus={handleRequestBonus}
-        guessError={guessError}
-      />
-    );
-  }
-
-  if (room.phase === "roundend") {
-    return (
-      <RoundEndScreen
-        result={room.lastRoundResult}
-        players={room.players}
-      />
-    );
-  }
-
-  if (room.phase === "gameover") {
-    return (
-      <GameOverScreen
-        players={room.players}
-        isHost={isHost}
-        onPlayAgain={handlePlayAgain}
-      />
-    );
-  }
-
-  return (
-    <div className="min-h-screen flex items-center justify-center text-on-surface">
-      <p>Game phase "{room.phase}" — not built yet.</p>
-    </div>
-  );
+  return null;
 }
 
 export default App;

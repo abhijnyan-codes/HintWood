@@ -1,662 +1,499 @@
-import { useState, useEffect } from "react";
 
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:4000";
+import { useState } from "react";
 
-const HINT_DEFS = [
-  { id: "industry", label: "Industry", icon: "theaters" },
-  { id: "concept", label: "Core Concept", icon: "lightbulb" },
-  { id: "actor", label: "Actor Riddle", icon: "theater_comedy" },
-  { id: "plot", label: "Plot Clue", icon: "psychology" },
-  { id: "scene", label: "Movie Scene", icon: "image" },
-  { id: "song", label: "Famous Song", icon: "music_note" },
-];
+const SERVER_URL =
+  import.meta.env.VITE_SERVER_URL || "http://localhost:4000";
 
-export default function MovieSearchScreen({ onStartRound }) {
+export default function MovieSearchScreen({
+  onContinueToHints,
+  logoSrc = "/hintwood.svg",
+}) {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [selectedFilm, setSelectedFilm] = useState(null);
   const [isSearchingMovies, setIsSearchingMovies] = useState(false);
+  const [searchError, setSearchError] = useState("");
 
-  const [autoData, setAutoData] = useState(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [genError, setGenError] = useState(null);
+  const handleMovieSearch = async (e) => {
+    e?.preventDefault();
 
-  const [conceptIndex, setConceptIndex] = useState(0);
-  const [actorIndex, setActorIndex] = useState(0);
-  const [sceneIndex, setSceneIndex] = useState(0);
-  const [plotIndex, setPlotIndex] = useState(0);
-  const [songIndex, setSongIndex] = useState(0);
-
-  const [hintState, setHintState] = useState(() =>
-    Object.fromEntries(
-      HINT_DEFS.map((h) => [
-        h.id,
-        // Added manualSong to track the iTunes selection
-        { mode: "auto", manualText: "", manualPerson: null, manualImage: null, manualSong: null },
-      ])
-    )
-  );
-
-  const [personQuery, setPersonQuery] = useState("");
-  const [personResults, setPersonResults] = useState([]);
-  const [isSearchingPerson, setIsSearchingPerson] = useState(false);
-
-  const handleMovieSearch = async () => {
     if (searchQuery.trim().length < 2) return;
+
     setIsSearchingMovies(true);
+    setSearchError("");
+    setSearchResults([]);
+    setSelectedFilm(null);
+
     try {
       const res = await fetch(
-        `${SERVER_URL}/api/movies/search?q=${encodeURIComponent(searchQuery)}`
+        `${SERVER_URL}/api/movies/search?q=${encodeURIComponent(
+          searchQuery.trim()
+        )}`
       );
+
+      if (!res.ok) {
+        throw new Error("Movie search failed");
+      }
+
       const data = await res.json();
       setSearchResults(data.results?.slice(0, 5) || []);
     } catch (error) {
       console.error("Failed to fetch movies:", error);
+      setSearchError(
+        "Could not search the movie archive. Please try again."
+      );
     } finally {
       setIsSearchingMovies(false);
     }
   };
 
-  const handlePersonSearch = async () => {
-    if (personQuery.trim().length < 2) return;
-    setIsSearchingPerson(true);
-    try {
-      const res = await fetch(
-        `${SERVER_URL}/api/movies/people/search?q=${encodeURIComponent(personQuery)}`
-      );
-      const data = await res.json();
-      setPersonResults(data.results || []);
-    } catch (err) {
-      console.error("Person search failed:", err);
-    } finally {
-      setIsSearchingPerson(false);
+  const handleSelectFilm = (film) => {
+    setSelectedFilm(film);
+  };
+
+  const handleContinue = () => {
+    if (!selectedFilm) return;
+
+    if (typeof onContinueToHints === "function") {
+      onContinueToHints(selectedFilm);
     }
   };
 
-  useEffect(() => {
-    if (!selectedFilm) return;
-    async function fetchHints() {
-      setIsGenerating(true);
-      setGenError(null);
-      setAutoData(null);
-      try {
-        const res = await fetch(
-          `${SERVER_URL}/api/movies/${selectedFilm.id}/hints`
-        );
-        if (!res.ok) throw new Error("Failed to generate hints");
-        const data = await res.json();
-        setAutoData(data);
-        
-        setConceptIndex(0);
-        setActorIndex(0);
-        setSceneIndex(0);
-        setPlotIndex(0);
-        setSongIndex(0);
-      } catch (err) {
-        console.error(err);
-        setGenError("Could not generate hints for this film.");
-      } finally {
-        setIsGenerating(false);
-      }
-    }
-    fetchHints();
-  }, [selectedFilm]);
-
-  function handleSelectFilm(film) {
-    setSelectedFilm(film);
-    setSearchQuery("");
-    setSearchResults([]);
-  }
-
-  function setHintMode(id, mode) {
-    setHintState((prev) => ({ ...prev, [id]: { ...prev[id], mode } }));
-  }
-
-  function setHintManualText(id, text) {
-    setHintState((prev) => ({ ...prev, [id]: { ...prev[id], manualText: text } }));
-  }
-
-  function setHintManualPerson(id, person) {
-    setHintState((prev) => ({ ...prev, [id]: { ...prev[id], manualPerson: person } }));
-    setPersonQuery("");
-    setPersonResults([]);
-  }
-
-  function setHintManualImage(id, url) {
-    setHintState((prev) => ({ ...prev, [id]: { ...prev[id], manualImage: url } }));
-  }
-
-  // New setter for iTunes manual search
-  function setHintManualSong(id, song) {
-    setHintState((prev) => ({ ...prev, [id]: { ...prev[id], manualSong: song } }));
-  }
-
-  function handleStartRound() {
-    const concept = autoData?.conceptCandidates?.[conceptIndex];
-    const actor = autoData?.castCandidates?.[actorIndex];
-    const scene = autoData?.backdropCandidates?.[sceneIndex];
-    const plot = autoData?.plotCandidates?.[plotIndex];
-    const song = autoData?.songCandidates?.[songIndex];
-
-    const hints = HINT_DEFS.map((def) => {
-      const state = hintState[def.id];
-
-      if (def.id === "actor") {
-        if (state.mode === "manual") {
-          return { id: def.id, label: def.label, type: "actor", text: state.manualPerson?.name || "", imageUrl: state.manualPerson?.photo };
-        }
-        return { id: def.id, label: def.label, type: "actor", text: actor?.name, imageUrl: actor?.photo };
-      }
-
-      if (def.id === "scene") {
-        if (state.mode === "manual") {
-          return { id: def.id, label: def.label, type: "image", imageUrl: state.manualImage };
-        }
-        return { id: def.id, label: def.label, type: "image", imageUrl: scene };
-      }
-
-      if (def.id === "song") {
-        if (state.mode === "manual") {
-          return { 
-            id: def.id, 
-            label: def.label, 
-            type: "audio", 
-            text: state.manualSong?.name ? `Features the track: "${state.manualSong.name} - ${state.manualSong.artist}"` : "Audio Clue", 
-            audioUrl: state.manualSong?.previewUrl 
-          };
-        }
-        return { id: def.id, label: def.label, type: "audio", text: song?.name, audioUrl: song?.previewUrl };
-      }
-
-      if (state.mode === "manual") {
-        return { id: def.id, label: def.label, type: "text", text: state.manualText };
-      }
-
-      switch (def.id) {
-        case "industry":
-          return { id: def.id, label: def.label, type: "text", text: autoData?.industry };
-        case "concept":
-          return { id: def.id, label: def.label, type: "text", text: concept };
-        case "plot":
-          return { id: def.id, label: def.label, type: "text", text: plot };
-        default:
-          return null;
-      }
-    }).filter(Boolean);
-
-    onStartRound({ film: selectedFilm, hints });
-  }
-
   return (
-    <div className="bg-background text-on-surface min-h-screen flex flex-col relative font-body-md antialiased">
-      <img
-        src="https://lh3.googleusercontent.com/aida-public/AB6AXuA2asA7h9As5E0Nucbsx4SdpzHzkG018VQyflv2RcFty6v0No7_lGAPGCXxmsqRm3mfn4yYas0trZFKp5O3hakQ0kT65-_xGZddEKLiJWyO5fIezHk-ZKU85uM0ZYYXrIKTqv5lpmktMKtaQtWpPV3HH_ITk_rLUccP6gwR6nfOPJsz_dAvyZVRo2Qqg_sr7iFED2WhpXqo4Mw99yYgC8w-yhYWfmaWWgTyzyZRubF-VHLUmBQOfvJL2A"
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none z-0"
-        style={{ objectPosition: "center 80%" }}
-      />
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#10110E] text-[#F1EEE5] antialiased">
+
+      {/* Background texture */}
       <div
-        className="pointer-events-none fixed inset-0 z-0"
-        style={{ background: "radial-gradient(circle, rgba(20,20,15,0) 40%, rgba(20,20,15,0.8) 100%)" }}
-      ></div>
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 opacity-30"
+        style={{
+          backgroundImage:
+            "radial-gradient(rgba(241,238,229,.10) 1px, transparent 1px)",
+          backgroundSize: "22px 22px",
+        }}
+      />
 
-      <header className="hidden md:flex w-full top-0 sticky border-b border-outline-variant z-50" style={{ backgroundColor: "#14140f" }}>
-        <div className="max-w-[1280px] mx-auto px-16 w-full flex items-center justify-between h-20">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-[28px]" style={{ fontVariationSettings: "'FILL' 1" }}>movie</span>
-            <span className="font-headline-lg text-headline-lg text-primary uppercase tracking-widest font-bold">HintWood</span>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse at 75% 12%, rgba(214,173,66,.12), transparent 48%), linear-gradient(180deg, rgba(16,17,14,.1), #10110E 92%)",
+        }}
+      />
+
+      {/* Navbar */}
+      <header className="sticky top-0 z-40 h-[60px] border-b border-[#302F25] bg-[#10110E]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between px-6 sm:px-10">
+
+          <div className="flex min-w-0 items-center gap-3">
+            <img
+              src={logoSrc}
+              alt="HintWood"
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+
+            <span className="font-serif text-[20px] font-semibold uppercase leading-none tracking-[0.16em] text-[#F1EEE5]">
+              HINTWOOD
+            </span>
+
+            <span className="ml-1 hidden h-5 w-px bg-[#38382D] sm:block" />
+
+            <span className="hidden text-[11px] font-medium tracking-wide text-[#858477] sm:block">
+              MOVIE SEARCH
+            </span>
           </div>
+
+          <span className="rounded-md border border-[#5A4400]/70 bg-[#211A08] px-3 py-2 text-[10px] font-semibold tracking-[.12em] text-[#D6AD42]">
+            YOUR TURN · PICK FILM
+          </span>
+
         </div>
       </header>
 
-      <header className="md:hidden w-full flex items-center justify-center h-20 border-b border-outline-variant/30 sticky top-0 z-50" style={{ backgroundColor: "#14140f" }}>
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-xl">movie_filter</span>
-          <h1 className="font-headline-lg-mobile text-headline-lg-mobile text-primary tracking-widest uppercase">HintWood</h1>
-        </div>
-      </header>
+      {/* Main content */}
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-60px)] w-full max-w-[1120px] flex-col justify-center px-3 py-2 sm:px-6 lg:px-8">
 
-      <main className="flex-grow z-10 relative pt-8 md:pt-16 pb-32 px-5 md:px-0">
-        <div className="max-w-3xl mx-auto md:px-6 lg:px-0">
-          <div className="hidden md:block text-center mb-12">
-            <h1 className="font-display-lg text-display-lg text-on-surface mb-4">Select a Film</h1>
-            <p className="font-body-lg text-body-lg text-on-surface-variant max-w-xl mx-auto">
-              Search the archives to begin crafting hints for your next cinema noir puzzle round.
+        {/* Page heading */}
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+
+          <div>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[.22em] text-[#D6AD42]">
+              The movie archive
             </p>
+
+            <h1 className="font-serif text-2xl font-semibold leading-none text-[#F1EEE5] sm:text-3xl">
+              Select a Film
+            </h1>
           </div>
 
-          {!selectedFilm && (
-            <div className="relative w-full max-w-2xl mx-auto mb-8 z-20 group">
-              <div className="flex gap-3">
-                <div className="relative flex-grow">
-                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                    <span className="material-symbols-outlined text-outline group-focus-within:text-primary transition-colors">search</span>
+          <p className="max-w-sm text-xs leading-5 text-[#96958A]">
+            Search the archives and choose the film your group will decode.
+          </p>
+
+        </div>
+
+        {/* Two-column layout */}
+        <div className="grid items-stretch gap-3 lg:grid-cols-[minmax(250px,0.82fr)_minmax(0,1.45fr)]">
+
+          {/* Selected film */}
+          <section className="flex min-h-[340px] flex-col overflow-hidden rounded-md border border-[#5A4400] bg-[#1B1C17]/95">
+
+            <div className="flex items-center justify-between border-b border-[#38382D] bg-[#22231C] px-3 py-2">
+
+              <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#D6AD42]">
+                Selected film
+              </span>
+
+              {selectedFilm ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#D6AD42]">
+                  <span className="material-symbols-outlined text-[14px]">
+                    check_circle
+                  </span>
+                  Selected
+                </span>
+              ) : (
+                <span className="text-[10px] uppercase tracking-wider text-[#77766B]">
+                  Awaiting pick
+                </span>
+              )}
+
+            </div>
+
+            {selectedFilm ? (
+              <>
+                {/* Movie poster */}
+                <div className="relative flex h-[170px] items-center justify-center overflow-hidden border-b border-[#38382D] bg-[#11120F] sm:h-[190px]">
+
+                  {selectedFilm.posterPath ? (
+                    <>
+                      <img
+                        src={selectedFilm.posterPath}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                      />
+
+                      <img
+                        src={selectedFilm.posterPath}
+                        alt={`${selectedFilm.title} poster`}
+                        className="relative z-10 h-full w-auto max-w-full object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.55)]"
+                      />
+
+                      <div className="pointer-events-none absolute inset-0 z-20 bg-gradient-to-t from-[#1B1C17]/50 via-transparent to-black/10" />
+                    </>
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-[#77766B]">
+                      <span className="material-symbols-outlined text-5xl">
+                        movie
+                      </span>
+                    </div>
+                  )}
+
+                </div>
+
+                {/* Movie details */}
+                <div className="flex flex-1 flex-col p-3">
+
+                  <p className="mb-1 text-[11px] font-medium tracking-wide text-[#D6AD42]">
+                    {selectedFilm.year || "Release year unavailable"}
+                  </p>
+
+                  <h2 className="font-serif text-2xl font-semibold leading-tight text-[#F1EEE5]">
+                    {selectedFilm.title}
+                  </h2>
+
+                  <p className="mt-1.5 text-[11px] leading-4 text-[#96958A]">
+                    Your film is selected. Continue to configure this round.
+                  </p>
+
+                  {/* Film metadata */}
+                  <div className="mt-auto flex flex-wrap gap-1.5 pt-3">
+
+                    <span className="border border-[#38382D] bg-[#151611] px-2 py-1 text-[9px] uppercase tracking-wider text-[#96958A]">
+                      Movie
+                    </span>
+
+                    <span className="border border-[#38382D] bg-[#151611] px-2 py-1 text-[9px] uppercase tracking-wider text-[#96958A]">
+                      Selected
+                    </span>
+
                   </div>
+
+                  {/* Continue button */}
+                  <button
+                    type="button"
+                    onClick={handleContinue}
+                    disabled={!selectedFilm || typeof onContinueToHints !== "function"}
+                    className="mt-3 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-sm border border-[#D6AD42] bg-[#D6AD42] px-4 text-[11px] font-bold uppercase tracking-[.13em] text-[#10110E] transition hover:bg-[#E5C267] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Lock in & Continue
+
+                    <span className="material-symbols-outlined text-[17px]">
+                      arrow_forward
+                    </span>
+                  </button>
+
+                  {/* Change film */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFilm(null)}
+                    className="mt-1 min-h-7 text-[9px] font-semibold uppercase tracking-wider text-[#96958A] transition hover:text-[#D6AD42]"
+                  >
+                    Choose a different film
+                  </button>
+
+                </div>
+              </>
+            ) : (
+
+              /* Empty selection */
+              <div className="flex flex-1 flex-col items-center justify-center px-5 py-8 text-center">
+
+                <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border border-[#38382D] bg-[#151611] text-[#D6AD42]">
+                  <span className="material-symbols-outlined text-3xl">
+                    movie_filter
+                  </span>
+                </div>
+
+                <h2 className="font-serif text-xl text-[#F1EEE5]">
+                  Your film goes here
+                </h2>
+
+                <p className="mt-2 max-w-[230px] text-xs leading-5 text-[#96958A]">
+                  Search the archive and select a title to see its details here.
+                </p>
+
+              </div>
+            )}
+
+          </section>
+
+          {/* Search panel */}
+          <section className="flex min-w-0 flex-col rounded-md border border-[#38382D] bg-[#1B1C17]/95 p-3 sm:p-4">
+
+            {/* Search heading */}
+            <div className="mb-3">
+
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+
+                <h2 className="font-serif text-xl font-semibold text-[#F1EEE5] sm:text-2xl">
+                  Search the archives
+                </h2>
+
+                <span className="text-[10px] uppercase tracking-wider text-[#77766B]">
+                  Movie database
+                </span>
+
+              </div>
+
+              {/* Search form */}
+              <form
+                onSubmit={handleMovieSearch}
+                className="flex flex-col gap-2 sm:flex-row"
+              >
+
+                <div className="relative min-w-0 flex-1">
+
+                  <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-[#D6AD42]">
+                    search
+                  </span>
+
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleMovieSearch()}
-                    className="w-full bg-surface-container border border-outline text-on-surface rounded-md pl-12 pr-4 py-4 font-body-lg text-body-lg focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all placeholder:text-outline-variant"
-                    placeholder="Type a movie title..."
+                    placeholder="Enter a movie title..."
+                    aria-label="Search movie title"
+                    className="h-9 w-full rounded-sm border border-[#38382D] bg-[#22231C] pl-10 pr-3 text-sm text-[#F1EEE5] outline-none transition placeholder:text-[#77766B] focus:border-[#D6AD42] focus:ring-1 focus:ring-[#D6AD42]"
                   />
+
                 </div>
-                <button 
-                  onClick={handleMovieSearch}
-                  disabled={isSearchingMovies}
-                  className="px-8 py-4 bg-primary text-on-primary hover:bg-primary-container transition-colors rounded-md font-label-md uppercase tracking-wider shrink-0 disabled:opacity-50"
+
+                <button
+                  type="submit"
+                  disabled={
+                    isSearchingMovies || searchQuery.trim().length < 2
+                  }
+                  className="h-9 rounded-sm border border-[#D6AD42] bg-[#D6AD42] px-7 text-[11px] font-bold uppercase tracking-[.13em] text-[#10110E] transition hover:bg-[#E5C267] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isSearchingMovies ? "Searching..." : "Search"}
                 </button>
-              </div>
+
+              </form>
+
+              <p className="mt-2 text-[10px] text-[#77766B]">
+                Enter at least two characters. Select one result to preview the film.
+              </p>
+
+            </div>
+
+            {/* Results heading */}
+            <div className="mb-3 flex items-center justify-between border-b border-[#38382D] pb-2">
+
+              <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#96958A]">
+                {isSearchingMovies
+                  ? "Searching the archives"
+                  : searchResults.length
+                    ? `Archive matches · ${searchResults.length}`
+                    : "Search results"}
+              </span>
 
               {searchResults.length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-2 border border-outline-variant shadow-2xl z-30 rounded-md overflow-hidden" style={{ backgroundColor: "#20201a" }}>
-                  <ul className="py-2">
-                    {searchResults.map((film) => (
-                      <li key={film.id} onClick={() => handleSelectFilm(film)} className="px-4 py-3 hover:bg-surface-container-high transition-colors cursor-pointer flex items-center gap-4">
-                        <div className="w-10 h-14 bg-surface-variant shrink-0 border border-outline-variant relative overflow-hidden rounded-md">
-                          {film.posterPath && <img src={film.posterPath} alt={film.title} className="w-full h-full object-cover" />}
-                        </div>
-                        <div className="flex-grow">
-                          <h4 className="font-body-lg text-body-lg text-on-surface">{film.title}</h4>
-                          <span className="font-caption text-caption text-on-surface-variant">{film.year || "N/A"}</span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <span className="text-[10px] text-[#77766B]">
+                  Select a film
+                </span>
               )}
-            </div>
-          )}
 
-          {selectedFilm && (
-            <div className="max-w-2xl mx-auto mb-8 relative">
-              <div className="flex items-stretch md:items-center gap-4 md:gap-6 p-0 md:p-4 border border-primary overflow-hidden rounded-md" style={{ backgroundColor: "#1c1c16" }}>
-                <div className="w-24 h-32 md:h-36 bg-surface-variant shrink-0 border-r md:border border-outline-variant relative overflow-hidden rounded-md">
-                  {selectedFilm.posterPath && <img src={selectedFilm.posterPath} alt={selectedFilm.title} className="w-full h-full object-cover" />}
+            </div>
+
+            {/* Search results */}
+            <div className="min-h-[180px] flex-1">
+
+              {isSearchingMovies ? (
+
+                <div
+                  className="flex min-h-[180px] flex-col items-center justify-center gap-3 text-[#96958A]"
+                  aria-live="polite"
+                >
+                  <span className="material-symbols-outlined animate-spin text-3xl text-[#D6AD42]">
+                    progress_activity
+                  </span>
+
+                  <span className="text-xs">
+                    Searching the archives...
+                  </span>
                 </div>
-                <div className="flex-grow py-4 md:py-2 px-2 md:px-0 flex flex-col justify-center">
-                  <h2 className="font-headline-md text-headline-md text-on-surface mb-1">{selectedFilm.title}</h2>
-                  <p className="font-body-md text-body-md text-on-surface-variant">{selectedFilm.year || "N/A"}</p>
+
+              ) : searchError ? (
+
+                <div className="flex min-h-[180px] flex-col items-center justify-center text-center">
+
+                  <span className="material-symbols-outlined mb-3 text-3xl text-[#D6AD42]">
+                    error_outline
+                  </span>
+
+                  <p className="text-xs text-[#E89B9B]">
+                    {searchError}
+                  </p>
+
                 </div>
-                <button onClick={() => { setSelectedFilm(null); setAutoData(null); }} className="absolute top-2 right-2 md:top-4 md:right-4 text-on-surface-variant hover:text-error transition-colors p-2">
-                  <span className="material-symbols-outlined text-[20px]">close</span>
-                </button>
-              </div>
+
+              ) : searchResults.length > 0 ? (
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+                  {searchResults.map((film) => {
+                    const active = selectedFilm?.id === film.id;
+
+                    return (
+                      <button
+                        type="button"
+                        key={film.id}
+                        onClick={() => handleSelectFilm(film)}
+                        aria-pressed={active}
+                        className={`group flex min-w-0 items-center gap-3 rounded-sm border p-2 text-left transition ${
+                          active
+                            ? "border-[#D6AD42] bg-[#251A00]/70"
+                            : "border-[#38382D] bg-[#22231C]/80 hover:border-[#8C7438] hover:bg-[#25261F]"
+                        }`}
+                      >
+
+                        {/* Small poster */}
+                        <div className="h-[62px] w-[43px] shrink-0 overflow-hidden rounded-[2px] border border-[#38382D] bg-[#151611]">
+
+                          {film.posterPath ? (
+                            <img
+                              src={film.posterPath}
+                              alt=""
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-[#77766B]">
+                              <span className="material-symbols-outlined">
+                                movie
+                              </span>
+                            </div>
+                          )}
+
+                        </div>
+
+                        {/* Film information */}
+                        <div className="min-w-0 flex-1">
+
+                          <div className="flex items-start justify-between gap-1">
+
+                            <h3 className="truncate font-serif text-base font-semibold text-[#F1EEE5]">
+                              {film.title}
+                            </h3>
+
+                            {active && (
+                              <span className="shrink-0 text-[8px] font-bold uppercase tracking-wider text-[#D6AD42]">
+                                Selected
+                              </span>
+                            )}
+
+                          </div>
+
+                          <p className="mt-1 text-[10px] text-[#96958A]">
+                            {film.year || "Year unavailable"}
+                          </p>
+
+                          <p className="mt-1 text-[9px] uppercase tracking-wider text-[#D6AD42]">
+                            {active ? "Current selection" : "Select film"}
+                          </p>
+
+                        </div>
+
+                      </button>
+                    );
+                  })}
+
+                </div>
+
+              ) : searchQuery.trim().length >= 2 ? (
+
+                <div className="flex min-h-[180px] flex-col items-center justify-center text-center">
+
+                  <span className="material-symbols-outlined mb-3 text-3xl text-[#D6AD42]">
+                    movie_off
+                  </span>
+
+                  <p className="text-sm text-[#F1EEE5]">
+                    No films found
+                  </p>
+
+                  <p className="mt-1 text-xs text-[#96958A]">
+                    Try another title or check the spelling.
+                  </p>
+
+                </div>
+
+              ) : (
+
+                <div className="flex min-h-[180px] flex-col items-center justify-center text-center">
+
+                  <span className="material-symbols-outlined mb-3 text-3xl text-[#5D5D50]">
+                    local_movies
+                  </span>
+
+                  <p className="text-xs text-[#96958A]">
+                    Your search results will appear here.
+                  </p>
+
+                </div>
+
+              )}
+
             </div>
-          )}
 
-          {selectedFilm && (
-            <div className="max-w-2xl mx-auto">
-              <h3 className="font-headline-md text-headline-md text-on-surface mb-6 md:border-b md:border-outline-variant pb-4">
-                Hint Configuration
-              </h3>
+          </section>
 
-              {isGenerating && <p className="text-on-surface-variant italic mb-6">Generating hint suggestions…</p>}
-              {genError && <p className="text-error mb-6">{genError}</p>}
-
-              <div className="space-y-4 mb-10">
-                {HINT_DEFS.map((def) => (
-                  <HintSlot
-                    key={def.id}
-                    def={def}
-                    state={hintState[def.id]}
-                    onModeChange={(mode) => setHintMode(def.id, mode)}
-                    onManualTextChange={(text) => setHintManualText(def.id, text)}
-                    onManualPersonSelect={(person) => setHintManualPerson(def.id, person)}
-                    onManualImageSelect={(url) => setHintManualImage(def.id, url)}
-                    onManualSongSelect={(song) => setHintManualSong(def.id, song)}
-                    autoData={autoData}
-                    conceptIndex={conceptIndex}
-                    onRegenerateConcept={() => setConceptIndex((i) => (i + 1) % (autoData?.conceptCandidates?.length || 1))}
-                    actorIndex={actorIndex}
-                    onRegenerateActor={() => setActorIndex((i) => (i + 1) % (autoData?.castCandidates?.length || 1))}
-                    sceneIndex={sceneIndex}
-                    onRegenerateScene={() => setSceneIndex((i) => (i + 1) % (autoData?.backdropCandidates?.length || 1))}
-                    plotIndex={plotIndex}
-                    onRegeneratePlot={() => setPlotIndex((i) => (i + 1) % (autoData?.plotCandidates?.length || 1))}
-                    songIndex={songIndex}
-                    onRegenerateSong={() => setSongIndex((i) => (i + 1) % (autoData?.songCandidates?.length || 1))}
-                    personQuery={personQuery}
-                    setPersonQuery={setPersonQuery}
-                    personResults={personResults}
-                    onSearchPerson={handlePersonSearch}
-                    isSearchingPerson={isSearchingPerson}
-                  />
-                ))}
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button onClick={handleStartRound} className="px-8 py-3 bg-primary text-on-primary border border-primary hover:bg-primary-container transition-colors duration-300 font-label-md text-label-md uppercase tracking-wider rounded-md">
-                  Start Round
-                </button>
-              </div>
-            </div>
-          )}
         </div>
+
       </main>
-    </div>
-  );
-}
 
-function HintSlot({
-  def,
-  state,
-  onModeChange,
-  onManualTextChange,
-  onManualPersonSelect,
-  onManualImageSelect,
-  onManualSongSelect,
-  autoData,
-  conceptIndex,
-  onRegenerateConcept,
-  actorIndex,
-  onRegenerateActor,
-  sceneIndex,
-  onRegenerateScene,
-  plotIndex,
-  onRegeneratePlot,
-  songIndex,
-  onRegenerateSong,
-  personQuery,
-  setPersonQuery,
-  personResults,
-  onSearchPerson,
-  isSearchingPerson,
-}) {
-  const concept = autoData?.conceptCandidates?.[conceptIndex];
-  const actor = autoData?.castCandidates?.[actorIndex];
-  const scene = autoData?.backdropCandidates?.[sceneIndex];
-  const plot = autoData?.plotCandidates?.[plotIndex];
-  const song = autoData?.songCandidates?.[songIndex];
-
-  const [imageQuery, setImageQuery] = useState("");
-  const [imageResults, setImageResults] = useState([]);
-  const [isSearchingImage, setIsSearchingImage] = useState(false);
-  const [hasSearchedImage, setHasSearchedImage] = useState(false);
-
-  const [songQuery, setSongQuery] = useState("");
-  const [songResults, setSongResults] = useState([]);
-  const [isSearchingSong, setIsSearchingSong] = useState(false);
-
-  const handleImageSearch = async () => {
-    if (imageQuery.trim().length < 2) return;
-    setIsSearchingImage(true);
-    setHasSearchedImage(true);
-    try {
-      const res = await fetch(`${SERVER_URL}/api/movies/images/search?q=${encodeURIComponent(imageQuery)}`);
-      const data = await res.json();
-      setImageResults(data.results || []);
-    } catch (err) {
-      console.error("Image search failed:", err);
-    } finally {
-      setIsSearchingImage(false);
-    }
-  };
-
-  const handleSongSearch = async () => {
-    if (songQuery.trim().length < 2) return;
-    setIsSearchingSong(true);
-    try {
-      const res = await fetch(`${SERVER_URL}/api/movies/songs/search?q=${encodeURIComponent(songQuery)}`);
-      const data = await res.json();
-      setSongResults(data.results || []);
-    } catch (err) {
-      console.error("Song search failed:", err);
-    } finally {
-      setIsSearchingSong(false);
-    }
-  };
-
-  function renderAutoContent() {
-    if (!autoData) return <span className="text-on-surface-variant italic">Loading…</span>;
-
-    switch (def.id) {
-      case "industry":
-        return <span>{autoData.industry}</span>;
-      case "concept":
-        return (
-          <div className="flex items-start gap-3">
-            <span>{concept}</span>
-            {autoData.conceptCandidates && autoData.conceptCandidates.length > 1 && (
-              <button onClick={onRegenerateConcept} className="text-primary text-sm underline whitespace-nowrap">Shuffle</button>
-            )}
-          </div>
-        );
-      case "plot":
-        return (
-          <div className="flex items-start gap-3">
-            <span>{plot}</span>
-            {autoData.plotCandidates && autoData.plotCandidates.length > 1 && (
-              <button onClick={onRegeneratePlot} className="text-primary text-sm underline whitespace-nowrap">Shuffle</button>
-            )}
-          </div>
-        );
-      case "song":
-        return (
-          <div className="flex items-start gap-3 w-full">
-            <div className="flex flex-col gap-3 flex-grow">
-              <span className={!song?.previewUrl ? "text-on-surface-variant italic" : ""}>
-                {song?.name}
-              </span>
-              {song?.previewUrl && (
-                <audio controls src={song.previewUrl} controlsList="nodownload" className="h-10 w-full max-w-[260px] rounded-full" />
-              )}
-            </div>
-            {autoData.songCandidates && autoData.songCandidates.length > 1 && (
-              <button onClick={onRegenerateSong} className="text-primary text-sm underline whitespace-nowrap mt-1">Shuffle</button>
-            )}
-          </div>
-        );
-      case "actor":
-        return actor ? (
-          <div className="flex items-center gap-4">
-            <img src={actor.photo} alt="actor" className="w-14 h-14 rounded-full object-cover border border-outline-variant" />
-            <span>{actor.name}</span>
-            {autoData.castCandidates && autoData.castCandidates.length > 1 && (
-              <button onClick={onRegenerateActor} className="ml-2 text-primary text-sm underline">Shuffle</button>
-            )}
-          </div>
-        ) : (
-          <span className="text-on-surface-variant italic">No cast photos available. Try Manual to pick anyone.</span>
-        );
-      case "scene":
-        return scene ? (
-          <div className="flex items-center gap-4">
-            <img src={scene} alt="movie scene" className="w-28 h-16 object-cover rounded-md border border-outline-variant" />
-            {autoData.backdropCandidates && autoData.backdropCandidates.length > 1 && (
-              <button onClick={onRegenerateScene} className="text-primary text-sm underline">Shuffle</button>
-            )}
-          </div>
-        ) : (
-          <span className="text-on-surface-variant italic">No scene images available.</span>
-        );
-      default:
-        return null;
-    }
-  }
-
-  return (
-    <div className="border border-outline-variant p-4 md:p-5 rounded-md" style={{ backgroundColor: "#20201a" }}>
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 text-primary">
-          <span className="material-symbols-outlined text-[20px]">{def.icon}</span>
-          <span className="font-caption text-caption uppercase tracking-widest text-on-surface-variant">{def.label}</span>
-        </div>
-        <div className="flex p-0.5 bg-surface-container-lowest border border-outline-variant/30 rounded-full text-xs">
-          <button onClick={() => onModeChange("auto")} className={`px-3 py-1 rounded-full transition-colors ${state.mode === "auto" ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant"}`}>Auto</button>
-          <button onClick={() => onModeChange("manual")} className={`px-3 py-1 rounded-full transition-colors ${state.mode === "manual" ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant"}`}>Manual</button>
-        </div>
-      </div>
-
-      {state.mode === "auto" ? (
-        <div className="font-body-md text-body-md text-on-surface">{renderAutoContent()}</div>
-      ) : def.id === "actor" ? (
-        <div>
-          {state.manualPerson ? (
-            <div className="flex items-center gap-4">
-              <img src={state.manualPerson.photo} alt="" className="w-14 h-14 rounded-full object-cover border border-outline-variant" />
-              <span>{state.manualPerson.name}</span>
-              <button onClick={() => onManualPersonSelect(null)} className="text-error text-sm underline">Change</button>
-            </div>
-          ) : (
-            <div className="relative">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={personQuery}
-                  onChange={(e) => setPersonQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && onSearchPerson()}
-                  placeholder="Search any actor, director…"
-                  className="w-full bg-transparent border border-outline-variant rounded-md px-3 py-2 text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
-                />
-                <button 
-                  onClick={onSearchPerson}
-                  disabled={isSearchingPerson}
-                  className="px-5 py-2 bg-primary text-on-primary hover:bg-primary-container transition-colors rounded-md font-label-md uppercase tracking-wider text-sm shrink-0 disabled:opacity-50"
-                >
-                  Search
-                </button>
-              </div>
-
-              {isSearchingPerson && <p className="text-xs text-primary mt-2 absolute right-0">Searching...</p>}
-              
-              {personResults.length > 0 && !isSearchingPerson && (
-                <div className="absolute top-full left-0 right-0 mt-2 border border-outline-variant rounded-md overflow-hidden z-30" style={{ backgroundColor: "#14140f" }}>
-                  {personResults.map((p) => (
-                    <div key={p.id} onClick={() => onManualPersonSelect(p)} className="flex items-center gap-3 px-3 py-2 hover:bg-surface-container-high cursor-pointer">
-                      <img src={p.photo} alt="" className="w-8 h-8 rounded-full object-cover" />
-                      <span className="text-sm">{p.name}</span>
-                      <span className="text-xs text-on-surface-variant ml-auto">{p.knownFor}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      ) : def.id === "scene" ? (
-        <div>
-          {state.manualImage ? (
-            <div className="flex items-center gap-4">
-              <img src={state.manualImage} alt="selected scene" className="w-28 h-16 object-cover rounded-md border border-outline-variant" />
-              <button onClick={() => onManualImageSelect(null)} className="text-error text-sm underline">Change Image</button>
-            </div>
-          ) : (
-            <div className="relative">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={imageQuery}
-                  onChange={(e) => {
-                    setImageQuery(e.target.value);
-                    setHasSearchedImage(false);
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && handleImageSearch()}
-                  placeholder="Search for an object (e.g., train, sunflower)..."
-                  className="w-full bg-transparent border border-outline-variant rounded-md px-3 py-2 text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
-                />
-                <button 
-                  onClick={handleImageSearch}
-                  disabled={isSearchingImage}
-                  className="px-5 py-2 bg-primary text-on-primary hover:bg-primary-container transition-colors rounded-md font-label-md uppercase tracking-wider text-sm shrink-0 disabled:opacity-50"
-                >
-                  Search
-                </button>
-              </div>
-
-              {isSearchingImage && <p className="text-xs text-primary mt-2 absolute right-0">Searching Pexels...</p>}
-              
-              {!isSearchingImage && hasSearchedImage && imageResults.length === 0 && (
-                <p className="text-xs text-error mt-2 absolute right-0">No images found or API failed.</p>
-              )}
-              
-              {imageResults.length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-2 p-2 border border-outline-variant rounded-md overflow-x-auto flex gap-2 z-30 shadow-2xl" style={{ backgroundColor: "#14140f" }}>
-                  {imageResults.map((imgUrl, idx) => (
-                    <img 
-                      key={idx} 
-                      src={imgUrl} 
-                      alt="search result" 
-                      onClick={() => {
-                        onManualImageSelect(imgUrl);
-                        setImageQuery("");
-                        setImageResults([]);
-                        setHasSearchedImage(false);
-                      }}
-                      className="w-24 h-16 object-cover rounded-sm cursor-pointer hover:border-2 hover:border-primary shrink-0 transition-all" 
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      ) : def.id === "song" ? (
-        <div>
-          {state.manualSong ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                {state.manualSong.artworkUrl && <img src={state.manualSong.artworkUrl} className="w-10 h-10 rounded-md object-cover" alt="art" />}
-                <div className="flex flex-col">
-                  <span className="text-sm font-medium">{state.manualSong.name}</span>
-                  <span className="text-xs text-on-surface-variant">{state.manualSong.artist}</span>
-                </div>
-              </div>
-              {state.manualSong.previewUrl && (
-                <audio controls src={state.manualSong.previewUrl} className="h-10 w-full max-w-[260px] rounded-full" />
-              )}
-              <button onClick={() => onManualSongSelect(null)} className="text-error text-sm underline self-start">Change Song</button>
-            </div>
-          ) : (
-            <div className="relative">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={songQuery}
-                  onChange={(e) => setSongQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleSongSearch()}
-                  placeholder="Search for any song or artist..."
-                  className="w-full bg-transparent border border-outline-variant rounded-md px-3 py-2 text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
-                />
-                <button 
-                  onClick={handleSongSearch}
-                  disabled={isSearchingSong}
-                  className="px-5 py-2 bg-primary text-on-primary hover:bg-primary-container transition-colors rounded-md font-label-md uppercase tracking-wider text-sm shrink-0 disabled:opacity-50"
-                >
-                  Search
-                </button>
-              </div>
-
-              {isSearchingSong && <p className="text-xs text-primary mt-2 absolute right-0">Searching iTunes...</p>}
-              
-              {songResults.length > 0 && !isSearchingSong && (
-                <div className="absolute top-full left-0 right-0 mt-2 border border-outline-variant rounded-md overflow-hidden z-30 max-h-60 overflow-y-auto shadow-2xl" style={{ backgroundColor: "#14140f" }}>
-                  {songResults.map((song) => (
-                    <div key={song.id} onClick={() => { onManualSongSelect(song); setSongQuery(""); setSongResults([]); }} className="flex items-center gap-3 px-3 py-2 hover:bg-surface-container-high cursor-pointer border-b border-outline-variant/30 last:border-0">
-                      {song.artworkUrl && <img src={song.artworkUrl} alt="" className="w-10 h-10 rounded-md object-cover" />}
-                      <div className="flex flex-col overflow-hidden">
-                        <span className="text-sm truncate text-on-surface">{song.name}</span>
-                        <span className="text-xs text-on-surface-variant truncate">{song.artist}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      ) : (
-        <input
-          type="text"
-          value={state.manualText}
-          onChange={(e) => onManualTextChange(e.target.value)}
-          placeholder={`Write your own ${def.label.toLowerCase()} hint…`}
-          className="w-full bg-transparent border border-outline-variant rounded-md px-3 py-2 text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
-        />
-      )}
     </div>
   );
 }
