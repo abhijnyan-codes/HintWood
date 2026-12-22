@@ -51,7 +51,7 @@ function TitleBoxes({ title, revealedCount }) {
   const revealedPositions = useRandomRevealPositions(title);
 
   return (
-    <div className="flex flex-wrap justify-center gap-x-3 gap-y-2 py-4 max-w-full">
+    <div className="flex flex-wrap justify-center gap-x-3 gap-y-2 py-2 max-w-full">
       {words.map((letters, wordIdx) => (
         <div key={wordIdx} className={`flex ${gap} flex-wrap`}>
           {letters.map((letter, i) => {
@@ -107,7 +107,7 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
   const isAudioHint = hint.type === "audio"; 
 
   return (
-    <div className="relative w-full aspect-[3/4]">
+    <div className="hw-ticket-scene relative w-full">
       <div className="absolute inset-0 [perspective:1200px]">
         <div
           className="relative w-full h-full transition-transform duration-700"
@@ -119,7 +119,7 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
           {/* FRONT OF CARD (Unrevealed) */}
           <div
             onClick={clickable ? onClick : undefined}
-            className={`absolute inset-0 border-2 border-outline-variant rounded-md p-2 md:p-3 flex flex-col items-center justify-center ${
+            className={`hw-ticket-face absolute inset-0 border border-outline-variant p-2 md:p-3 flex flex-col items-center justify-center ${
               clickable ? "cursor-pointer hover:border-primary-container" : ""
             }`}
             style={{ backgroundColor: "#181712", backfaceVisibility: "hidden" }}
@@ -149,7 +149,7 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
           {/* BACK OF CARD (Revealed) */}
           <div
             onClick={() => isRevealed && onExpandHint(hint)}
-            className="absolute inset-0 border-2 border-primary-container rounded-md p-2 md:p-3 flex flex-col cursor-pointer hover:border-primary transition-colors group"
+            className="hw-ticket-face absolute inset-0 border border-primary-container p-2 md:p-3 flex flex-col cursor-pointer hover:border-primary transition-colors group"
             style={{
               backgroundColor: "#241f0f",
               backfaceVisibility: "hidden",
@@ -211,7 +211,7 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
 
 function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onExpandHint, role }) {
   return (
-    <div className="relative w-full aspect-[3/4]">
+    <div className="hw-ticket-scene relative w-full">
       <div className="absolute inset-0 [perspective:1200px]">
         <div
           className="relative w-full h-full transition-transform duration-700"
@@ -223,7 +223,7 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
           {/* FRONT OF BONUS CARD (Unrevealed) */}
           <div
             onClick={clickable ? onClick : undefined}
-            className={`absolute inset-0 border-2 rounded-md p-2 md:p-3 flex flex-col items-center justify-center ${
+            className={`hw-ticket-face absolute inset-0 border p-2 md:p-3 flex flex-col items-center justify-center ${
               clickable
                 ? "cursor-pointer border-primary-container hover:border-primary"
                 : "border-outline-variant"
@@ -246,7 +246,7 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
                 ? "Not available"
                 : hasFreePass
                 ? "Free — tap to use"
-                : "Costs 15s next round"}
+                : "Costs 25s next round"}
             </span>
             {/* mt-auto ensures the text always anchors to bottom, saving space above */}
             <div className="w-full border-t border-outline-variant/30 mt-auto pt-1 md:pt-2 text-center shrink-0">
@@ -259,7 +259,7 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
           {/* BACK OF BONUS CARD (Revealed) */}
           <div
             onClick={() => isRevealed && onExpandHint(hint)}
-            className="absolute inset-0 border-2 border-primary-container rounded-md p-2 md:p-3 flex flex-col cursor-pointer hover:border-primary transition-colors group"
+            className="hw-ticket-face absolute inset-0 border border-primary-container p-2 md:p-3 flex flex-col cursor-pointer hover:border-primary transition-colors group"
             style={{
               backgroundColor: "#241f0f",
               backfaceVisibility: "hidden",
@@ -387,7 +387,7 @@ function RulesModal({ onClose }) {
           <li>🎬 Each round has 6 hints: Industry, Core Concept, Actor, Plot, Movie Scene, and Famous Song.</li>
           <li>🖱️ Guessers can reveal the first 3 hints by tapping them, in any order, any time.</li>
           <li>⏱️ Hints 4 and 5 reveal automatically together at the 30-second mark.</li>
-          <li>⚡ The 6th hint reveals when tapped, but costs 15 seconds off your guessing time next round.</li>
+          <li>⚡ The 6th hint reveals when tapped, but costs 25 seconds off your guessing time next round.</li>
           <li>🏅 Every 3rd round, the current leader gets that 6th hint for free, no penalty.</li>
           <li>⏳ Each round lasts 60 seconds total.</li>
           <li>🏆 Fast guesses earn more! Base 100 points + bonus for remaining time.</li>
@@ -420,6 +420,7 @@ export default function GameplayScreen({
   onRevealHint,
   onRequestBonus,
   guessError,
+  roomCode,
 }) {
   const [secondsLeft, setSecondsLeft] = useState(ROUND_DURATION_SECONDS);
   const [guessText, setGuessText] = useState("");
@@ -456,7 +457,57 @@ export default function GameplayScreen({
   const autoRevealCountdown = Math.max(AUTO_REVEAL_AT_SECONDS - elapsedSeconds, 0);
 
   return (
-    <div className="min-h-screen bg-background text-on-surface font-body">
+    <div className="hw-gameplay min-h-screen text-on-surface font-body">
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block');
+        .hw-gameplay .material-symbols-outlined {
+          font-family: 'Material Symbols Outlined';
+          font-weight: normal;
+          font-style: normal;
+          font-size: 1em;
+          line-height: 1;
+          letter-spacing: normal;
+          text-transform: none;
+          display: inline-block;
+          white-space: nowrap;
+          word-wrap: normal;
+          direction: ltr;
+          -webkit-font-feature-settings: 'liga';
+          -webkit-font-smoothing: antialiased;
+          font-feature-settings: 'liga';
+          font-variation-settings: 'FILL' 0, 'wght' 400;
+        }
+        .hw-gameplay {
+          --hw-bg:#10110E; --hw-surface:#151611; --hw-card:#1B1C17;
+          --hw-gold:#D6AD42; --hw-muted:#96958A; --hw-line:#38382D;
+          min-height:100vh; color:#F1EEE5; background-color:var(--hw-bg);
+          background-image:radial-gradient(ellipse 75% 42% at 50% 0%,rgba(214,173,66,.13),transparent 72%),radial-gradient(circle at 50% 58%,rgba(214,173,66,.05),transparent 58%),repeating-linear-gradient(135deg,rgba(214,173,66,.022) 0,rgba(214,173,66,.022) 1px,transparent 1px,transparent 28px),radial-gradient(rgba(241,238,229,.035) 1px,transparent 0);
+          background-size:100% 100%,100% 100%,100% 100%,24px 24px; box-shadow:inset 0 0 140px rgba(0,0,0,.72);
+          font-family:Inter,sans-serif;
+        }
+        .hw-gameplay .font-display,.hw-gameplay .font-headline {font-family:'Cormorant Garamond',serif}
+        .hw-gameplay .hw-ticket-scene {height:232px;perspective:1100px}
+        .hw-gameplay .hw-ticket-face {
+          width:100%;height:100%;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+          -webkit-mask-image:radial-gradient(circle 8px at 0% calc(100% - 36px),transparent 7.5px,black 8px),radial-gradient(circle 8px at 100% calc(100% - 36px),transparent 7.5px,black 8px);
+          -webkit-mask-composite:source-in;
+          mask-image:radial-gradient(circle 8px at 0% calc(100% - 36px),transparent 7.5px,black 8px),radial-gradient(circle 8px at 100% calc(100% - 36px),transparent 7.5px,black 8px);
+          mask-composite:intersect;box-shadow:inset 0 0 0 1px rgba(214,173,66,.12);
+          border-radius:4px;background:#1B1C17;
+        }
+        .hw-gameplay .hw-ticket-face:before,.hw-gameplay .hw-ticket-face:after {
+          content:"";position:absolute;left:0;right:0;height:1px;border-top:1px dashed rgba(214,173,66,.5);pointer-events:none;
+        }
+        .hw-gameplay .hw-ticket-face:before {bottom:36px}
+        .hw-gameplay .hw-ticket-face:after {display:none}
+        .hw-gameplay .hw-ticket-scene [style*="rotateY(180deg)"] .hw-ticket-face {background:#241f0f}
+        .hw-gameplay .hw-ticket-scene .hw-ticket-face .absolute {pointer-events:none}
+        .hw-gameplay .hw-ticket-scene .hw-ticket-face button {pointer-events:auto}
+        .hw-gameplay .hw-ticket-scene .hw-ticket-face .material-symbols-outlined {color:var(--hw-gold)}
+        @media(max-width:1023px){.hw-gameplay .hw-ticket-scene{height:220px}}
+        @media(max-width:639px){.hw-gameplay .hw-ticket-scene{height:210px}}
+      `}</style>
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
       
       {/* Universal Lightbox renders if expandedHint is set */}
@@ -469,10 +520,21 @@ export default function GameplayScreen({
       )}
 
       <header
-        className="w-full border-b border-outline-variant px-6 py-4 flex items-center justify-between"
-        style={{ backgroundColor: "#14140f" }}
+        className="w-full border-b border-outline-variant px-4 sm:px-6 h-16 flex items-center justify-between sticky top-0 z-30"
+        style={{ backgroundColor: "rgba(16,17,14,0.96)", backdropFilter: "blur(12px)" }}
       >
-        <span className="font-display text-xl text-primary tracking-wide uppercase">Hintwood</span>
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <img
+            src="/hintwood.svg"
+            alt="Hintwood"
+            className="h-6 w-6 shrink-0 object-contain"
+          />
+          <div className="flex min-w-0 items-baseline gap-3">
+            <span className="font-display text-headline-sm tracking-widest uppercase text-on-background truncate">
+              HintWood
+            </span>
+          </div>
+        </div>
         <div className="flex items-center gap-4">
           <button
             onClick={() => setShowRules(true)}
@@ -490,9 +552,9 @@ export default function GameplayScreen({
         </div>
       </header>
 
-      <div className="max-w-6xl mx-auto px-5 py-8 flex flex-col md:flex-row gap-6 md:justify-center">
-        <div className="w-full md:w-56 shrink-0 order-3 md:order-1">
-          <div className="border border-outline-variant rounded-md p-4" style={{ backgroundColor: "#1c1c16" }}>
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 py-4 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-stretch">
+        <div className="w-full min-w-0 order-1 lg:col-span-3">
+          <div className="h-full min-h-[520px] border border-outline-variant rounded-md p-3 md:p-4" style={{ backgroundColor: "#141510" }}>
             <h3 className="font-display text-lg text-primary mb-3">Leaderboard</h3>
             <div className="space-y-2">
               {sortedPlayers.map((p, i) => (
@@ -505,7 +567,7 @@ export default function GameplayScreen({
           </div>
         </div>
 
-        <div className="flex flex-col items-center order-1 md:order-2 w-full md:max-w-xl">
+        <div className="flex min-w-0 w-full flex-col items-center order-2 lg:col-span-6">
           {role === "giver" ? (
             <div className="mb-4 text-center">
               <h1 className="font-display text-3xl text-on-surface mb-1">{movieTitle}</h1>
@@ -524,7 +586,16 @@ export default function GameplayScreen({
             </>
           )}
 
-          <div className="grid grid-cols-3 gap-2 md:gap-4 mt-2 md:mt-4 w-full">
+          <div className="w-full border border-outline-variant rounded-md px-4 py-3 mb-1" style={{backgroundColor:"#151611"}}>
+            <div className="flex items-center justify-between gap-2 border-b border-outline-variant pb-2">
+              <span className="font-caption text-[9px] md:text-[10px] uppercase tracking-[.16em] text-primary">Feature Presentation · Round {String(round).padStart(2,"0")}</span>
+              <span className="font-caption text-[9px] md:text-[10px] text-on-surface-variant">{revealedCount} / 6 Clues Revealed</span>
+            </div>
+            {role !== "giver" && <div className="pt-2"><span className="block text-center font-caption text-[9px] uppercase tracking-[.16em] text-on-surface-variant">Concealed Film Title ({(movieTitle || "").replace(/\\s/g,"").length} Letters)</span></div>}
+            <div className="mt-2 h-[3px] w-full overflow-hidden bg-surface-elevated"><div className="h-full bg-primary transition-all" style={{width:`${Math.min(100,(revealedCount/6)*100)}%`}} /></div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 md:gap-3 mt-3 w-full">
             {mainHints.map((hint, i) => {
               const isManual = i < 3;
               const isRevealed = revealedHints[i];
@@ -556,8 +627,8 @@ export default function GameplayScreen({
           </div>
         </div>
 
-        <div className="w-full md:w-80 shrink-0 order-2 md:order-3">
-          <div className="border border-outline-variant rounded-md p-4 flex flex-col" style={{ backgroundColor: "#1c1c16" }}>
+        <div className="w-full min-w-0 order-3 lg:col-span-3">
+          <div className="h-full min-h-[520px] border border-outline-variant rounded-md p-3 md:p-4 flex flex-col" style={{ backgroundColor: "#141510" }}>
             <h3 className="font-display text-lg text-primary mb-3">Live Guesses</h3>
             <div className="space-y-2 max-h-64 overflow-y-auto mb-3">
               {guesses.length === 0 && <p className="text-xs text-outline italic">No guesses yet…</p>}
