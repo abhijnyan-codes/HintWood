@@ -68,6 +68,7 @@ export default function CluePreparationScreen({
 
   const [preview, setPreview] = useState(null);
   const [savedManual, setSavedManual] = useState({});
+  const [invalidClues, setInvalidClues] = useState({});
 
   useEffect(() => {
     if (!preview) return;
@@ -137,22 +138,71 @@ export default function CluePreparationScreen({
     };
   }, [selectedFilm?.id]);
 
-  const candidates = useMemo(
-    () => ({
-      genre:
-        autoData?.genreCandidates ||
-        (autoData?.genre ? [autoData.genre] : []),
+  const candidates = useMemo(() => {
+    // Keep every genre returned by the API. Some API versions return
+    // genreCandidates, while others return genres or a joined genre string.
+    const rawGenres =
+      autoData?.genreCandidates?.length
+        ? autoData.genreCandidates
+        : autoData?.genres?.length
+          ? autoData.genres
+          : autoData?.genre
+            ? String(autoData.genre).split(/\s*[·,|/]\s*/)
+            : [];
+
+    const genreCandidates = [
+      ...new Set(
+        rawGenres
+          .map((genre) =>
+            typeof genre === "string"
+              ? genre.trim()
+              : String(genre?.name || "").trim()
+          )
+          .filter(Boolean)
+      ),
+    ];
+
+    return {
+      genre: genreCandidates,
       actor: autoData?.castCandidates || [],
       scene: autoData?.backdropCandidates || [],
       plot: autoData?.plotCandidates || [],
       song: autoData?.songCandidates || [],
-    }),
-    [autoData]
-  );
+    };
+  }, [autoData]);
+
+  function hasClueValue(id, value) {
+    if (id === "actor") {
+      return Boolean(value?.name && (value?.photo || value?.imageUrl));
+    }
+
+    if (id === "scene") {
+      return Boolean(getSceneUrl(value));
+    }
+
+    if (id === "song") {
+      return Boolean(value?.name);
+    }
+
+    return typeof value === "string" && value.trim().length > 0;
+  }
+
+  function isClueFilled(clue) {
+    const value =
+      clueModes[clue.id] === "manual"
+        ? manual[clue.id]
+        : getAutoValue(clue.id);
+
+    return hasClueValue(clue.id, value);
+  }
 
   function updateManual(id, value) {
     setManual((prev) => ({ ...prev, [id]: value }));
     setSavedManual((prev) => ({ ...prev, [id]: false }));
+
+    if (hasClueValue(id, value)) {
+      setInvalidClues((prev) => ({ ...prev, [id]: false }));
+    }
   }
 
   function saveManualClue(id) {
@@ -189,6 +239,10 @@ export default function CluePreparationScreen({
     if (id === "industry") return autoData?.industry || "";
 
     const list = candidates[id] || [];
+
+    // Genre is not a shuffled clue: show all genres together.
+    if (id === "genre") return list.join(" · ");
+
     return list[indices[id] || 0] ?? "";
   }
 
@@ -283,6 +337,23 @@ export default function CluePreparationScreen({
       return;
     }
 
+    const nextInvalidClues = {};
+
+    CLUES.forEach((clue) => {
+      if (!isClueFilled(clue)) {
+        nextInvalidClues[clue.id] = true;
+      }
+    });
+
+    setInvalidClues(nextInvalidClues);
+
+    if (Object.keys(nextInvalidClues).length > 0) {
+      setError("Please fill in all missing clues before starting the round.");
+      return;
+    }
+
+    setError("");
+
     onStartRound({
       film: selectedFilm,
       hints: buildHints(),
@@ -291,6 +362,11 @@ export default function CluePreparationScreen({
 
   function setClueMode(id, nextMode) {
     setClueModes((prev) => ({ ...prev, [id]: nextMode }));
+
+    const value = nextMode === "manual" ? manual[id] : getAutoValue(id);
+    if (hasClueValue(id, value)) {
+      setInvalidClues((prev) => ({ ...prev, [id]: false }));
+    }
   }
 
   function getSceneUrl(value) {
@@ -298,6 +374,8 @@ export default function CluePreparationScreen({
   }
 
   function shuffleClue(id) {
+    if (id === "genre") return;
+
     const list = candidates[id] || [];
     if (list.length > 1) {
       shuffle(id);
@@ -382,7 +460,7 @@ export default function CluePreparationScreen({
           {clue.id === "industry"
             ? "Cinema origin & primary language"
             : clue.id === "genre"
-              ? "Drama & detective thriller tags"
+              ? "All movie genres"
               : "Dialogue or plot description"}
         </p>
       </div>
@@ -668,7 +746,11 @@ export default function CluePreparationScreen({
             {CLUES.map((clue) => (
               <article
                 key={clue.id}
-                className="flex min-w-0 flex-col border border-[#303126] bg-[#22231C] p-3"
+                className={`flex min-w-0 flex-col border bg-[#22231C] p-3 transition-colors ${
+                  invalidClues[clue.id]
+                    ? "border-red-500"
+                    : "border-[#303126]"
+                }`}
               >
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h3 className="min-w-0 truncate text-[11px] font-semibold">
@@ -730,22 +812,30 @@ export default function CluePreparationScreen({
                   )}
                 </div>
 
+                {invalidClues[clue.id] && (
+                  <p className="mt-2 text-[10px] font-semibold text-red-400">
+                    This clue is required. Please fill it in.
+                  </p>
+                )}
+
                 <div className="mt-2 flex items-center gap-2">
                   {clueModes[clue.id] === "auto" ? (
-                    <button
-                      type="button"
-                      onClick={() => shuffleClue(clue.id)}
-                      disabled={loading || (candidates[clue.id]?.length || 0) < 2}
-                      title="Shuffle suggestion"
-                      aria-label={`Shuffle ${clue.label} suggestion`}
-                      className="flex h-9 w-10 shrink-0 items-center justify-center border border-[#38382D] bg-[#11120F] text-[#D6AD42] transition hover:bg-[#2D2D23] disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M17 3h4v4M3 7h2.5c4.5 0 5.5 10 10 10H21" />
-                        <path d="m18 14 3 3-3 3M3 17h2.5c1.8 0 3-1.7 4-3.5M14 7c.5-.1 1-.1 1.5-.1H21" />
-                        <path d="m18 4 3 3-3 3" />
-                      </svg>
-                    </button>
+                    clue.id !== "genre" && (
+                      <button
+                        type="button"
+                        onClick={() => shuffleClue(clue.id)}
+                        disabled={loading || (candidates[clue.id]?.length || 0) < 2}
+                        title="Shuffle suggestion"
+                        aria-label={`Shuffle ${clue.label} suggestion`}
+                        className="flex h-9 w-10 shrink-0 items-center justify-center border border-[#38382D] bg-[#11120F] text-[#D6AD42] transition hover:bg-[#2D2D23] disabled:cursor-not-allowed disabled:opacity-35"
+                      >
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M17 3h4v4M3 7h2.5c4.5 0 5.5 10 10 10H21" />
+                          <path d="m18 14 3 3-3 3M3 17h2.5c1.8 0 3-1.7 4-3.5M14 7c.5-.1 1-.1 1.5-.1H21" />
+                          <path d="m18 4 3 3-3 3" />
+                        </svg>
+                      </button>
+                    )
                   ) : (
                     <button
                       type="button"

@@ -30,9 +30,13 @@ function App() {
   const [screen, setScreen] = useState("home");
   const [roomEntryMode, setRoomEntryMode] = useState("create");
 
-  // Selected game
+  // Selected game and film
   const [selectedGame, setSelectedGame] = useState("dumb-charades");
   const [selectedFilm, setSelectedFilm] = useState(null);
+
+  // Dynamic round information from the room
+  const currentRound = room?.round ?? 1;
+  const totalRounds = room?.maxRounds ?? 6;
 
   // ------------------------------------
   // SOCKET LISTENERS
@@ -63,11 +67,14 @@ function App() {
       }
 
       setRoom(newRoom);
+
       setScreen((currentScreen) =>
-        currentScreen === "clue-preparation" && newRoom.phase === "picking"
+        currentScreen === "clue-preparation" &&
+        newRoom.phase === "picking"
           ? "clue-preparation"
           : "lobby"
       );
+
       setConnectionError("");
     }
 
@@ -76,7 +83,7 @@ function App() {
 
       alert(
         error.message ||
-        "Unable to create or join room. Please try again."
+          "Unable to create or join room. Please try again."
       );
     }
 
@@ -369,7 +376,10 @@ function App() {
   // ROOM LOBBY AND GAME
   // ====================================
 
-  if ((screen === "lobby" || screen === "clue-preparation") && room) {
+  if (
+    (screen === "lobby" || screen === "clue-preparation") &&
+    room
+  ) {
     const isHost =
       room.players?.[0]?.anonId === myAnonId;
 
@@ -397,7 +407,7 @@ function App() {
       const giver = room.players?.[room.giverIndex];
       const isGiver = giver?.anonId === myAnonId;
 
-      // Player selecting the film and preparing the round clues
+      // Player selecting the film and preparing clues
       if (isGiver) {
         if (screen === "clue-preparation") {
           return (
@@ -405,6 +415,8 @@ function App() {
               selectedFilm={selectedFilm}
               onBack={handleBackToMovieSearch}
               onStartRound={handleStartRound}
+              roundNumber={currentRound}
+              totalRounds={totalRounds}
             />
           );
         }
@@ -422,6 +434,8 @@ function App() {
           room={room}
           giver={giver}
           myAnonId={myAnonId}
+          roundNumber={currentRound}
+          totalRounds={totalRounds}
         />
       );
     }
@@ -444,8 +458,8 @@ function App() {
           guesses={room.guesses}
           players={room.players}
           myAnonId={myAnonId}
-          round={room.round}
-          maxRounds={room.maxRounds}
+          round={currentRound}
+          maxRounds={totalRounds}
           onSubmitGuess={handleSubmitGuess}
           onRevealHint={handleRevealHint}
           onRequestBonus={handleRequestBonus}
