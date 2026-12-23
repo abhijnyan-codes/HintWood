@@ -90,10 +90,10 @@ export default function WaitingScreen({
               </div>
             )}
 
-            <div className="whitespace-nowrap rounded-sm border border-[#38382D] bg-[#1B1C17] px-2 py-1">
-              <span className="text-[9px] font-medium uppercase tracking-wider text-[#96958A]">
-                Round {String(roundNumber).padStart(2, "0")} / {String(totalRounds).padStart(2, "0")}
-              </span>
+            <div className="whitespace-nowrap rounded-sm border border-[#38382D] bg-[#1B1C17] px-3 py-2">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-[#96958A]">
+                    ROUND {String(roundNumber).padStart(2, "0")} / {String(totalRounds).padStart(2, "0")}
+                </span>
             </div>
 
           </div>
