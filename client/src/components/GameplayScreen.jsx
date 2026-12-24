@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { socket } from "../lib/socket";
 
-const ROUND_DURATION_SECONDS = 60;
+const ROUND_DURATION_SECONDS = 100;
 const AUTO_REVEAL_AT_SECONDS = 30;
-const LETTER_REVEAL_AFTER_HINTS = 2;
 
 function splitIntoWords(title) {
   return (title || "").split(" ").map((word) => word.split(""));
@@ -44,9 +44,9 @@ function getBoxSizeClasses(title) {
   return { box: "w-5 h-7 text-sm", gap: "gap-0.5" };
 }
 
-function TitleBoxes({ title, revealedCount }) {
+function TitleBoxes({ title, lettersRevealed }) {
   const words = splitIntoWords(title);
-  const showLetters = revealedCount >= LETTER_REVEAL_AFTER_HINTS;
+  const showLetters = lettersRevealed;
   const { box, gap } = getBoxSizeClasses(title);
   const revealedPositions = useRandomRevealPositions(title);
 
@@ -102,9 +102,201 @@ function CardCorners() {
   );
 }
 
-function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint, autoRevealCountdown, role }) {
+
+let youtubeApiPromise;
+
+function loadYouTubeIframeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (youtubeApiPromise) return youtubeApiPromise;
+
+  youtubeApiPromise = new Promise((resolve, reject) => {
+    const existingScript = document.querySelector(
+      'script[src="https://www.youtube.com/iframe_api"]'
+    );
+
+    const previousCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      previousCallback?.();
+      if (window.YT?.Player) resolve(window.YT);
+      else reject(new Error("YouTube player API unavailable"));
+    };
+
+    if (!existingScript) {
+      const script = document.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.async = true;
+      script.onerror = () => reject(new Error("Could not load YouTube player API"));
+      document.head.appendChild(script);
+    }
+  });
+
+  return youtubeApiPromise;
+}
+
+function getHintYouTubeKey(hint) {
+  if (hint?.videoKey) return hint.videoKey;
+  if (hint?.key) return hint.key;
+
+  const url = hint?.videoUrl || hint?.embedUrl || hint?.url || "";
+  const match =
+    url.match(/youtube\.com\/embed\/([^?&/]+)/i) ||
+    url.match(/youtu\.be\/([^?&/]+)/i) ||
+    url.match(/youtube\.com\/watch\?v=([^?&/]+)/i);
+
+  return match?.[1] || "";
+}
+
+function YouTubeSegmentPlayer({
+  hint,
+  role,
+  onDuration,
+  className = "",
+}) {
+  const containerRef = useRef(null);
+  const playerRef = useRef(null);
+  const [playerReady, setPlayerReady] = useState(false);
+  const [playerError, setPlayerError] = useState(false);
+  const onDurationRef = useRef(onDuration);
+  const videoKey = getHintYouTubeKey(hint);
+
+  useEffect(() => {
+    onDurationRef.current = onDuration;
+  }, [onDuration]);
+  const startSeconds = hint?.videoStartSeconds;
+  const endSeconds = hint?.videoEndSeconds;
+
+  useEffect(() => {
+    let cancelled = false;
+    let durationPoll = null;
+
+    if (!videoKey || !containerRef.current) {
+      setPlayerError(true);
+      return undefined;
+    }
+
+    loadYouTubeIframeApi()
+      .then((YT) => {
+        if (cancelled || !containerRef.current) return;
+
+        playerRef.current = new YT.Player(containerRef.current, {
+          width: "100%",
+          height: "100%",
+          videoId: videoKey,
+          playerVars: {
+            autoplay: 0,
+            controls: 1,
+            rel: 0,
+            playsinline: 1,
+            modestbranding: 1,
+          },
+          events: {
+            onReady: (event) => {
+              if (cancelled) return;
+              setPlayerReady(true);
+              if (role === "giver") {
+                let attempts = 0;
+                durationPoll = window.setInterval(() => {
+                  const duration = event.target.getDuration?.();
+                  if (Number.isFinite(duration) && duration > 0) {
+                    window.clearInterval(durationPoll);
+                    durationPoll = null;
+                    onDurationRef.current?.(videoKey, duration);
+                  } else if (attempts++ >= 20) {
+                    window.clearInterval(durationPoll);
+                    durationPoll = null;
+                  }
+                }, 500);
+              }
+            },
+            onError: () => setPlayerError(true),
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setPlayerError(true);
+      });
+
+    return () => {
+      cancelled = true;
+      if (durationPoll) window.clearInterval(durationPoll);
+      setPlayerReady(false);
+      if (playerRef.current?.destroy) {
+        playerRef.current.destroy();
+      }
+      playerRef.current = null;
+    };
+  }, [videoKey, role]);
+
+  useEffect(() => {
+    if (
+      !playerReady ||
+      !playerRef.current ||
+      !Number.isFinite(startSeconds) ||
+      !Number.isFinite(endSeconds)
+    ) {
+      return undefined;
+    }
+
+    const player = playerRef.current;
+    player.seekTo(startSeconds, true);
+    player.playVideo();
+
+    const stopAtSegmentEnd = window.setInterval(() => {
+      const currentTime = player.getCurrentTime?.();
+      if (Number.isFinite(currentTime) && currentTime >= endSeconds) {
+        player.pauseVideo();
+        window.clearInterval(stopAtSegmentEnd);
+      }
+    }, 250);
+
+    return () => window.clearInterval(stopAtSegmentEnd);
+  }, [playerReady, startSeconds, endSeconds]);
+
+  if (playerError) {
+    const fallbackUrl = videoKey
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(videoKey)}`
+      : "";
+    return (
+      <div className={`${className} flex flex-col items-center justify-center gap-2 bg-black/50 p-3 text-center`}>
+        <span className="text-xs text-on-surface-variant">
+          This video cannot be embedded here.
+        </span>
+        {fallbackUrl && (
+          <a
+            href={fallbackUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => event.stopPropagation()}
+            className="text-xs text-primary underline"
+          >
+            Open video on YouTube
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${className} relative overflow-hidden bg-black`}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+      {!Number.isFinite(startSeconds) && (
+        <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-center text-[10px] text-white pointer-events-none">
+          {role === "giver" ? "Preparing shared 30-second clip…" : "Waiting for the shared clip…"}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint, autoRevealCountdown, role, onVideoDuration }) {
   const isImageHint = hint.type === "image" || hint.type === "actor";
-  const isAudioHint = hint.type === "audio"; 
+  const isAudioHint = hint.type === "audio";
+  const isVideoHint = hint.type === "video" || hint.type === "sceneVideo";
+  const videoUrl = hint.videoUrl || hint.embedUrl || hint.url || (hint.key ? `https://www.youtube.com/embed/${hint.key}` : "");
 
   return (
     <div className="hw-ticket-scene relative w-full">
@@ -174,6 +366,17 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
                   alt=""
                   className="w-full h-full object-cover rounded border border-outline-variant"
                 />
+              ) : isVideoHint ? (
+                videoUrl ? (
+                  <YouTubeSegmentPlayer
+                    hint={hint}
+                    role={role}
+                    onDuration={onVideoDuration}
+                    className="w-full h-full min-h-0 rounded border border-outline-variant"
+                  />
+                ) : (
+                  <span className="text-xs text-on-surface-variant italic">Video unavailable</span>
+                )
               ) : isAudioHint ? (
                 <div className="flex flex-col items-center justify-center gap-1 w-full">
                   {hint.audioUrl ? (
@@ -209,7 +412,7 @@ function HintCard({ hint, isRevealed, isManual, clickable, onClick, onExpandHint
   );
 }
 
-function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onExpandHint, role }) {
+function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onExpandHint, role, onVideoDuration }) {
   return (
     <div className="hw-ticket-scene relative w-full">
       <div className="absolute inset-0 [perspective:1200px]">
@@ -246,7 +449,7 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
                 ? "Not available"
                 : hasFreePass
                 ? "Free — tap to use"
-                : "Costs 25s next round"}
+                : "−25 seconds from your time"}
             </span>
             {/* mt-auto ensures the text always anchors to bottom, saving space above */}
             <div className="w-full border-t border-outline-variant/30 mt-auto pt-1 md:pt-2 text-center shrink-0">
@@ -270,14 +473,21 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
             <CardCorners />
             <div className="flex items-center justify-center gap-1 mb-1 shrink-0">
               <span className="material-symbols-outlined text-primary text-[14px] md:text-base">
-                {hint?.icon || "music_note"}
+                {hint?.icon || (hint?.type === "video" ? "play_circle" : "music_note")}
               </span>
               <span className="font-caption text-[8px] md:text-[10px] uppercase tracking-widest text-primary text-center">
-                {hint?.label || "Famous Song"}
+                {hint?.label || (hint?.type === "video" ? "Special Video" : "Special Music")}
               </span>
             </div>
             <div className="flex-grow flex items-center justify-center text-center px-1 overflow-hidden relative">
-              {hint?.type === "audio" ? (
+              {hint?.type === "video" ? (
+                <YouTubeSegmentPlayer
+                  hint={hint}
+                  role={role}
+                  onDuration={onVideoDuration}
+                  className="w-full h-full min-h-0 rounded border border-outline-variant"
+                />
+              ) : hint?.type === "audio" ? (
                 <div className="flex flex-col items-center justify-center gap-1 w-full">
                   {hint.audioUrl ? (
                     <>
@@ -292,6 +502,19 @@ function BonusHintCard({ hint, isRevealed, clickable, hasFreePass, onClick, onEx
                     </span>
                   )}
                 </div>
+              ) : hint?.type === "video" || hint?.type === "sceneVideo" ? (
+                (hint.videoUrl || hint.embedUrl || hint.url || hint.key) ? (
+                  <iframe
+                    src={hint.videoUrl || hint.embedUrl || hint.url || `https://www.youtube.com/embed/${hint.key}`}
+                    title={hint.name || hint.label || "Special hint video"}
+                    className="w-full h-full min-h-0 rounded border border-outline-variant"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                ) : (
+                  <span className="text-xs text-on-surface-variant italic">Video unavailable</span>
+                )
               ) : (
                 <p className="font-body-md text-[11px] md:text-sm text-on-surface line-clamp-4 md:line-clamp-5">{hint?.text}</p>
               )}
@@ -316,6 +539,8 @@ function HintLightbox({ hint, onClose, role }) {
   if (!hint) return null;
   const isImage = hint.type === "image" || hint.type === "actor";
   const isAudio = hint.type === "audio";
+  const isVideo = hint.type === "video" || hint.type === "sceneVideo";
+  const videoUrl = hint.videoUrl || hint.embedUrl || hint.url || (hint.key ? `https://www.youtube.com/embed/${hint.key}` : "");
 
   return (
     <div
@@ -347,6 +572,14 @@ function HintLightbox({ hint, onClose, role }) {
           />
         )}
 
+        {isVideo && videoUrl && (
+          <YouTubeSegmentPlayer
+            hint={hint}
+            role={role}
+            className="w-full aspect-video rounded-md border border-outline-variant"
+          />
+        )}
+
         {isAudio && (
           <div className="flex flex-col items-center gap-5 w-full">
             {hint.audioUrl ? (
@@ -362,7 +595,7 @@ function HintLightbox({ hint, onClose, role }) {
           </div>
         )}
 
-        {!isImage && !isAudio && (
+        {!isImage && !isAudio && !isVideo && (
           <p className="font-body-lg text-lg md:text-xl text-on-surface leading-relaxed whitespace-pre-wrap">{hint.text}</p>
         )}
       </div>
@@ -384,15 +617,15 @@ function RulesModal({ onClose }) {
       >
         <h2 className="font-display text-2xl text-primary mb-4">Rules &amp; Scoring</h2>
         <ul className="space-y-3 text-sm text-on-surface font-body">
-          <li>🎬 Each round has 6 hints: Industry, Core Concept, Actor, Plot, Movie Scene, and Famous Song.</li>
-          <li>🖱️ Guessers can reveal the first 3 hints by tapping them, in any order, any time.</li>
-          <li>⏱️ Hints 4 and 5 reveal automatically together at the 30-second mark.</li>
-          <li>⚡ The 6th hint reveals when tapped, but costs 25 seconds off your guessing time next round.</li>
-          <li>🏅 Every 3rd round, the current leader gets that 6th hint for free, no penalty.</li>
-          <li>⏳ Each round lasts 60 seconds total.</li>
-          <li>🏆 Fast guesses earn more! Base 100 points + bonus for remaining time.</li>
-          <li>🎭 If nobody guesses in time, the giver earns 60 points instead.</li>
-          <li>🔤 A few random letters reveal once 2 hints are shown — longer titles reveal more.</li>
+          <li>🎬 Each round has 6 hints: Industry / Origin, Genre, Actor / Actress, Scene Image, Dialogue / Plot, and a Special Hint.</li>
+          <li>🖱️ Guessers can reveal the first 3 hints by tapping them, in any order.</li>
+          <li>⏱️ The Scene Image and Dialogue / Plot hints reveal automatically after 30 seconds.</li>
+          <li>⚡ The Special Hint is shared when requested. It can be music or a video clip and costs the requester 25 seconds from their current guessing time.</li>
+          <li>🏅 Every 3rd round, the current leader can use the Special Hint for free.</li>
+          <li>⏳ Each round has a maximum duration of 100 seconds. A Special Hint penalty affects only the player who requests it.</li>
+          <li>🏆 Guessers can earn up to 300 points. The maximum is available in the first 15 seconds; points decrease over time to a minimum of 35.</li>
+          <li>🎭 The giver's score is based on the percentage of guessers who answer correctly.</li>
+          <li>🔤 A few random letters reveal after 40 seconds from the round start for everyone. The 25-second Special Hint penalty does not change this timing — longer titles reveal more letters.</li>
         </ul>
         <button
           onClick={onClose}
@@ -423,6 +656,7 @@ export default function GameplayScreen({
   roomCode,
 }) {
   const [secondsLeft, setSecondsLeft] = useState(ROUND_DURATION_SECONDS);
+  const myPlayer = players.find((p) => p.anonId === myAnonId);
   const [guessText, setGuessText] = useState("");
   const [showRules, setShowRules] = useState(false);
   const [expandedHint, setExpandedHint] = useState(null); // Tracks the full hint object to display
@@ -430,12 +664,24 @@ export default function GameplayScreen({
   useEffect(() => {
     function computeRemaining() {
       const elapsed = Math.floor((Date.now() - (roundStartedAt || Date.now())) / 1000);
-      return Math.max(ROUND_DURATION_SECONDS - elapsed, 0);
+      const sharedRemaining = Math.max(ROUND_DURATION_SECONDS - elapsed, 0);
+
+      // The server stores this as an elapsed-seconds deadline for each player.
+      // A bonus hint shortens only this player's deadline.
+      if (role !== "guesser" || !Number.isFinite(myPlayer?.guessDeadlineSeconds)) {
+        return sharedRemaining;
+      }
+
+      return Math.min(
+        sharedRemaining,
+        Math.max(myPlayer.guessDeadlineSeconds - elapsed, 0)
+      );
     }
+
     setSecondsLeft(computeRemaining());
     const tick = setInterval(() => setSecondsLeft(computeRemaining()), 1000);
     return () => clearInterval(tick);
-  }, [roundStartedAt]);
+  }, [roundStartedAt, role, myPlayer?.guessDeadlineSeconds, myAnonId]);
 
   function handleSubmit() {
     if (!guessText.trim()) return;
@@ -448,13 +694,25 @@ export default function GameplayScreen({
 
   const revealedCount = revealedHints.filter(Boolean).length;
   const sortedPlayers = [...players].sort((a, b) => b.score - a.score);
-  const myPlayer = players.find((p) => p.anonId === myAnonId);
 
   const bonusRevealed = !!revealedHints[5];
   const bonusClickable = role === "guesser" && !bonusRevealed;
 
-  const elapsedSeconds = ROUND_DURATION_SECONDS - secondsLeft;
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((Date.now() - (roundStartedAt || Date.now())) / 1000)
+  );
   const autoRevealCountdown = Math.max(AUTO_REVEAL_AT_SECONDS - elapsedSeconds, 0);
+
+  function handleVideoDuration(videoKey, durationSeconds) {
+    if (role !== "giver" || !roomCode) return;
+    socket.emit("video:duration", {
+      code: roomCode,
+      anonId: myAnonId,
+      videoKey,
+      durationSeconds,
+    });
+  }
 
   return (
     <div className="hw-gameplay min-h-screen text-on-surface font-body">
@@ -577,7 +835,7 @@ export default function GameplayScreen({
             </div>
           ) : (
             <>
-              <TitleBoxes title={movieTitle} revealedCount={revealedCount} />
+              <TitleBoxes title={movieTitle} lettersRevealed={elapsedSeconds >= 40} />
               {myPlayer?.freeBonusAvailable && !bonusRevealed && (
                 <div className="mb-2 text-xs text-primary bg-primary-container/20 border border-primary-container/50 rounded-md px-3 py-1.5 text-center">
                   🏅 You're leading! Your Bonus Hint is free this round.
@@ -611,6 +869,7 @@ export default function GameplayScreen({
                   onExpandHint={(h) => setExpandedHint(h)}
                   autoRevealCountdown={autoRevealCountdown}
                   role={role}
+                  onVideoDuration={handleVideoDuration}
                 />
               );
             })}
@@ -623,6 +882,7 @@ export default function GameplayScreen({
               onClick={onRequestBonus}
               onExpandHint={(h) => setExpandedHint(h)}
               role={role}
+              onVideoDuration={handleVideoDuration}
             />
           </div>
         </div>
@@ -652,18 +912,18 @@ export default function GameplayScreen({
             </div>
 
             {role === "guesser" && (
-              <div className="flex gap-2 mt-auto pt-2 border-t border-outline-variant/30">
+              <div className="flex w-full min-w-0 items-stretch gap-2 mt-auto pt-2 border-t border-outline-variant/30">
                 <input
                   type="text"
                   value={guessText}
                   onChange={(e) => setGuessText(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
                   placeholder="Type your guess…"
-                  className="flex-1 bg-transparent border border-outline-variant rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
+                  className="block w-full min-w-0 flex-1 bg-transparent border border-outline-variant rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline-variant focus:outline-none focus:border-primary"
                 />
                 <button
                   onClick={handleSubmit}
-                  className="px-4 py-2 bg-primary-container text-on-primary-container rounded-md text-xs uppercase tracking-wide"
+                  className="shrink-0 whitespace-nowrap px-4 py-2 bg-primary-container text-on-primary-container rounded-md text-xs uppercase tracking-wide"
                 >
                   Guess
                 </button>

@@ -35,22 +35,18 @@ function getRoom(code) {
   return rooms[code];
 }
 
-// Every player now also tracks:
-// - pendingTimePenalty: seconds to dock from their guess window NEXT round
-//   (from using a bonus hint without a free pass)
-// - freeBonusAvailable: true if they're the streak-leader reward recipient
-//   for the current round
-// - guessDeadlineSeconds: computed at the start of each round they play as
-//   guesser — how many seconds into the round their guesses stop counting
+// Each player has an individual guess deadline measured from round start.
+// Special-card penalties shorten only the requesting player's deadline.
 function makePlayer({ anonId, name, socketId }) {
   return {
     anonId,
     name,
     socketId,
     score: 0,
-    pendingTimePenalty: 0,
     freeBonusAvailable: false,
-    guessDeadlineSeconds: 60,
+    guessDeadlineSeconds: 100,
+    guessedCorrectlyThisRound: false,
+    lastGuessPoints: 0,
   };
 }
 
@@ -111,9 +107,10 @@ function resetRoomForNewGame(code) {
 
   room.players.forEach((p) => {
     p.score = 0;
-    p.pendingTimePenalty = 0;
     p.freeBonusAvailable = false;
-    p.guessDeadlineSeconds = 60;
+    p.guessDeadlineSeconds = 100;
+    p.guessedCorrectlyThisRound = false;
+    p.lastGuessPoints = 0;
   });
 
   return room;
