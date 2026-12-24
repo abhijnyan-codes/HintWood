@@ -198,7 +198,7 @@ export default function RoomLobbyScreen({
   const canStart = isHost && playerCount >= 2;
 
   const inviteLink = roomCode
-    ? `${window.location.origin}/join/${roomCode}`
+    ? `${window.location.origin}/join/${encodeURIComponent(roomCode)}`
     : "";
 
   return (
