@@ -89,7 +89,7 @@ export default function JoinRoomScreen({
             onClick={onBack}
             className="flex items-center gap-2 border border-[#38382D] bg-[#151611] px-3 py-2 text-[9px] uppercase tracking-widest text-[#96958A] transition hover:border-[#D6AD42] hover:text-[#D6AD42]"
           >
-            ← Change Game
+            ← Back
           </button>
 
         </div>

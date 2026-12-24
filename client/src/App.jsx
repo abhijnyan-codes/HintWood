@@ -5,7 +5,6 @@ import { socket } from "./lib/socket";
 import { getAnonId } from "./lib/anonId";
 
 import HomePage from "./HomePage";
-import GameSelection from "./components/GameSelection";
 
 import CreateRoomScreen from "./components/room/CreateRoomScreen";
 import JoinRoomScreen from "./components/room/JoinRoomScreen";
@@ -19,6 +18,8 @@ import GameplayScreen from "./components/GameplayScreen";
 import RoundEndScreen from "./components/RoundEndScreen";
 import GameOverScreen from "./components/GameOverScreen";
 
+const SELECTED_GAME = "dumb-charades";
+
 function App() {
   const [room, setRoom] = useState(null);
   const [myAnonId] = useState(() => getAnonId());
@@ -30,8 +31,7 @@ function App() {
   const [screen, setScreen] = useState("home");
   const [roomEntryMode, setRoomEntryMode] = useState("create");
 
-  // Selected game and film
-  const [selectedGame, setSelectedGame] = useState("dumb-charades");
+  // Selected film
   const [selectedFilm, setSelectedFilm] = useState(null);
 
   // Dynamic round information from the room
@@ -125,16 +125,6 @@ function App() {
   // ------------------------------------
 
   function handlePlayNow() {
-    setScreen("game-selection");
-  }
-
-  function handleGameContinue(game) {
-    if (!game?.id) {
-      console.error("Invalid game selected:", game);
-      return;
-    }
-
-    setSelectedGame(game.id);
     setRoomEntryMode("create");
     setScreen("room-entry");
   }
@@ -142,11 +132,9 @@ function App() {
   function handleBackToHome() {
     setRoom(null);
     setGuessError(null);
+    setSelectedFilm(null);
+    setRoomEntryMode("create");
     setScreen("home");
-  }
-
-  function handleBackToGameSelection() {
-    setScreen("game-selection");
   }
 
   function handleContinueToHints(film) {
@@ -183,7 +171,7 @@ function App() {
       anonId: myAnonId,
       settings: {
         ...settings,
-        gameId: selectedGame,
+        gameId: SELECTED_GAME,
       },
     });
 
@@ -245,8 +233,9 @@ function App() {
   function handleLeaveRoom() {
     setRoom(null);
     setGuessError(null);
+    setSelectedFilm(null);
     setRoomEntryMode("create");
-    setScreen("game-selection");
+    setScreen("home");
   }
 
   // ------------------------------------
@@ -324,19 +313,6 @@ function App() {
   }
 
   // ====================================
-  // GAME SELECTION
-  // ====================================
-
-  if (screen === "game-selection") {
-    return (
-      <GameSelection
-        onContinue={handleGameContinue}
-        onBack={handleBackToHome}
-      />
-    );
-  }
-
-  // ====================================
   // CREATE ROOM
   // ====================================
 
@@ -346,10 +322,10 @@ function App() {
   ) {
     return (
       <CreateRoomScreen
-        selectedGame={selectedGame}
+        selectedGame={SELECTED_GAME}
         onCreateRoom={handleCreateRoom}
         onModeChange={setRoomEntryMode}
-        onBack={handleBackToGameSelection}
+        onBack={handleBackToHome}
       />
     );
   }
@@ -364,10 +340,10 @@ function App() {
   ) {
     return (
       <JoinRoomScreen
-        selectedGame={selectedGame}
+        selectedGame={SELECTED_GAME}
         onJoinRoom={handleJoinRoom}
         onModeChange={setRoomEntryMode}
-        onBack={handleBackToGameSelection}
+        onBack={handleBackToHome}
       />
     );
   }
