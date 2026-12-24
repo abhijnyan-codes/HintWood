@@ -10,7 +10,7 @@ const CLUES = [
   { id: "actor", number: "03", label: "Actor / Actress", type: "actor" },
   { id: "scene", number: "04", label: "Scene Image", type: "image" },
   { id: "plot", number: "05", label: "Dialogue / Plot", type: "text" },
-  { id: "song", number: "06", label: "Music Clue", type: "audio" },
+  { id: "song", number: "06", label: "Special Hint", type: "special" },
 ];
 
 export default function CluePreparationScreen({
@@ -67,6 +67,9 @@ export default function CluePreparationScreen({
   });
 
   const [preview, setPreview] = useState(null);
+  const [sceneMedia, setSceneMedia] = useState({ photos: [], videos: [] });
+  const [sceneMediaLoading, setSceneMediaLoading] = useState(false);
+  const [specialType, setSpecialType] = useState("music");
   const [savedManual, setSavedManual] = useState({});
   const [invalidClues, setInvalidClues] = useState({});
 
@@ -138,6 +141,62 @@ export default function CluePreparationScreen({
     };
   }, [selectedFilm?.id]);
 
+  useEffect(() => {
+    if (!selectedFilm?.id) return;
+    let cancelled = false;
+
+    async function loadSceneMedia() {
+      setSceneMediaLoading(true);
+      try {
+        const [imagesResponse, videosResponse] = await Promise.all([
+          fetch(`${SERVER_URL}/api/movies/${selectedFilm.id}/images`),
+          fetch(`${SERVER_URL}/api/movies/${selectedFilm.id}/videos`),
+        ]);
+
+        const imagesData = imagesResponse.ok ? await imagesResponse.json() : {};
+        const videosData = videosResponse.ok ? await videosResponse.json() : {};
+
+        const imageItems = Array.isArray(imagesData)
+          ? imagesData
+          : imagesData.backdrops || imagesData.results || [];
+        const videoItems = Array.isArray(videosData)
+          ? videosData
+          : videosData.results || videosData.videos || [];
+
+        const photos = imageItems
+          .map((item) => {
+            if (typeof item === "string") return { url: item, mediaType: "photo" };
+            const url = item.url || item.imageUrl || (item.file_path
+              ? `https://image.tmdb.org/t/p/w1280${item.file_path}`
+              : "");
+            return url ? { ...item, url, mediaType: "photo" } : null;
+          })
+          .filter(Boolean);
+
+        const videos = videoItems
+          .filter((item) => item?.site === "YouTube" && item?.key)
+          .map((item) => ({
+            ...item,
+            mediaType: "video",
+            videoUrl: `https://www.youtube.com/embed/${item.key}`,
+            url: `https://www.youtube.com/embed/${item.key}`,
+          }));
+
+        if (!cancelled) {
+          setSceneMedia({ photos, videos });
+        }
+      } catch (err) {
+        console.error("Could not load movie scene media:", err);
+        if (!cancelled) setSceneMedia({ photos: [], videos: [] });
+      } finally {
+        if (!cancelled) setSceneMediaLoading(false);
+      }
+    }
+
+    loadSceneMedia();
+    return () => { cancelled = true; };
+  }, [selectedFilm?.id]);
+
   const candidates = useMemo(() => {
     // Keep every genre returned by the API. Some API versions return
     // genreCandidates, while others return genres or a joined genre string.
@@ -165,11 +224,14 @@ export default function CluePreparationScreen({
     return {
       genre: genreCandidates,
       actor: autoData?.castCandidates || [],
-      scene: autoData?.backdropCandidates || [],
+      scene: sceneMedia.photos.length ? sceneMedia.photos : (autoData?.backdropCandidates || []),
       plot: autoData?.plotCandidates || [],
-      song: autoData?.songCandidates || [],
+      song:
+        specialType === "video"
+          ? sceneMedia.videos
+          : autoData?.songCandidates || [],
     };
-  }, [autoData]);
+  }, [autoData, sceneMedia.photos, sceneMedia.videos, specialType]);
 
   function hasClueValue(id, value) {
     if (id === "actor") {
@@ -181,7 +243,9 @@ export default function CluePreparationScreen({
     }
 
     if (id === "song") {
-      return Boolean(value?.name);
+      return specialType === "video"
+        ? Boolean(value?.key && getSceneUrl(value))
+        : Boolean(value?.name);
     }
 
     return typeof value === "string" && value.trim().length > 0;
@@ -243,6 +307,7 @@ export default function CluePreparationScreen({
     // Genre is not a shuffled clue: show all genres together.
     if (id === "genre") return list.join(" · ");
 
+    if (id === "scene") return getAutoSceneValue();
     return list[indices[id] || 0] ?? "";
   }
 
@@ -301,11 +366,25 @@ export default function CluePreparationScreen({
           id: clue.id,
           label: clue.label,
           type: "image",
-          imageUrl: typeof value === "string" ? value : value?.url || value?.imageUrl || "",
+          mediaType: "photo",
+          imageUrl: getSceneUrl(value),
+          text: value?.name || value?.title || "",
         };
       }
 
       if (clue.id === "song") {
+        if (specialType === "video") {
+          return {
+            id: clue.id,
+            label: clue.label,
+            type: "video",
+            mediaType: "video",
+            text: value?.name || value?.title || "Special video clue",
+            videoUrl: getSceneUrl(value),
+            videoKey: value?.key || "",
+          };
+        }
+
         return {
           id: clue.id,
           label: clue.label,
@@ -370,7 +449,16 @@ export default function CluePreparationScreen({
   }
 
   function getSceneUrl(value) {
-    return typeof value === "string" ? value : value?.url || value?.imageUrl || "";
+    return typeof value === "string" ? value : value?.url || value?.imageUrl || value?.videoUrl || "";
+  }
+
+  function getSceneMediaType(value) {
+    return value?.mediaType === "video" || value?.type === "video" ? "video" : "photo";
+  }
+
+  function getAutoSceneValue() {
+    const photos = sceneMedia.photos.length ? sceneMedia.photos : (autoData?.backdropCandidates || []);
+    return photos[indices.scene || 0] || "";
   }
 
   function shuffleClue(id) {
@@ -411,43 +499,48 @@ export default function CluePreparationScreen({
     }
 
     if (clue.id === "scene") {
-      const imageUrl = getSceneUrl(value);
-      return imageUrl ? (
+      const mediaUrl = getSceneUrl(value);
+      return mediaUrl ? (
         <div className="flex items-center gap-3">
-          <img
-            src={imageUrl}
-            alt="Movie scene"
-            className="h-14 w-20 rounded-sm border border-[#454438] object-cover"
-          />
-          <div>
-            <p className="text-xs font-semibold">Backdrop candidate</p>
-            <p className="mt-1 text-[10px] text-[#929083]">
-              Scene image
-            </p>
+          <img src={mediaUrl} alt="Movie scene" className="h-14 w-20 rounded-sm border border-[#454438] object-cover" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold">{value?.name || value?.title || "Movie scene"}</p>
+            <p className="mt-1 text-[10px] text-[#929083]">Scene photo</p>
           </div>
         </div>
       ) : (
-        <p className="text-xs text-[#8C8A7D]">No scene available.</p>
+        <p className="text-xs text-[#8C8A7D]">No scene photo available.</p>
       );
     }
 
     if (clue.id === "song") {
-      return value ? (
-        <div className="w-full">
-          <p className="text-xs font-semibold text-[#F1EEE5]">
-            {value.name}
-          </p>
-          {value.previewUrl && (
-            <audio
-              controls
-              src={value.previewUrl}
-              className="mt-2 h-8 w-full"
-              controlsList="nodownload"
-            />
+      return (
+        <div className="w-full space-y-3">
+          <div className="flex border border-[#38382D] bg-[#11120F] p-0.5 text-[9px]">
+            <button type="button" onClick={() => { setSpecialType("music"); setIndices((prev) => ({ ...prev, song: 0 })); }} className={`flex-1 px-3 py-2 font-bold tracking-wide ${specialType === "music" ? "bg-[#D6AD42] text-[#10110E]" : "text-[#929083]"}`}>MUSIC</button>
+            <button type="button" onClick={() => { setSpecialType("video"); setIndices((prev) => ({ ...prev, song: 0 })); }} className={`flex-1 px-3 py-2 font-bold tracking-wide ${specialType === "video" ? "bg-[#D6AD42] text-[#10110E]" : "text-[#929083]"}`}>TRAILER / VIDEO</button>
+          </div>
+          {value ? (
+            specialType === "video" ? (
+              <div className="flex items-center gap-3">
+                <div className="flex h-14 w-20 items-center justify-center rounded-sm border border-[#454438] bg-black text-[#D6AD42]">▶</div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#F1EEE5]">{value.name || value.title || "Movie video"}</p>
+                  <p className="mt-1 text-[10px] text-[#929083]">A shared random 30-second segment plays in the round.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="w-full">
+                <p className="text-xs font-semibold text-[#F1EEE5]">{value.name}</p>
+                {value.previewUrl && <audio controls src={value.previewUrl} className="mt-2 h-8 w-full" controlsList="nodownload" />}
+              </div>
+            )
+          ) : (
+            <p className="text-xs text-[#8C8A7D]">
+              {specialType === "video" ? (sceneMediaLoading ? "Loading videos..." : "No video available. Choose Manual or select Music.") : "No music available."}
+            </p>
           )}
         </div>
-      ) : (
-        <p className="text-xs text-[#8C8A7D]">No music available.</p>
       );
     }
 
@@ -484,24 +577,31 @@ export default function CluePreparationScreen({
     }
 
     if (clue.id === "scene") {
-      const imageUrl = getSceneUrl(value);
-      return imageUrl ? (
+      const mediaUrl = getSceneUrl(value);
+      return mediaUrl ? (
         <div className="flex min-h-[260px] items-center justify-center">
-          <img
-            src={imageUrl}
-            alt="Scene clue"
-            className="max-h-[280px] w-auto max-w-full rounded-sm border border-[#454438] object-contain"
-          />
+          <img src={mediaUrl} alt="Scene clue" className="max-h-[280px] w-auto max-w-full rounded-sm border border-[#454438] object-contain" />
         </div>
-      ) : <p className="text-sm text-[#8C8A7D]">No scene image selected.</p>;
+      ) : <p className="text-sm text-[#8C8A7D]">No scene photo selected.</p>;
     }
 
     if (clue.id === "song") {
-      return value ? (
+      if (!value) return <p className="text-sm text-[#8C8A7D]">No special hint selected.</p>;
+      return specialType === "video" ? (
+        <div className="flex min-h-[180px] items-center justify-center">
+          <iframe
+            src={getSceneUrl(value)}
+            title={value.name || value.title || "Special video preview"}
+            className="aspect-video w-full max-w-lg border border-[#454438]"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
+      ) : (
         <div className="flex min-h-[180px] flex-col justify-center gap-3">
           {value.previewUrl ? <audio controls src={value.previewUrl} className="w-full" controlsList="nodownload" /> : <p className="text-sm">{value.name || "Selected audio"}</p>}
         </div>
-      ) : <p className="text-sm text-[#8C8A7D]">No music selected.</p>;
+      );
     }
 
     return (
@@ -557,71 +657,73 @@ export default function CluePreparationScreen({
     }
 
     if (clue.id === "scene") {
+      const mediaItems = sceneMedia.photos.length
+        ? sceneMedia.photos
+        : (autoData?.backdropCandidates || []);
       return (
-        <div>
-          {value ? (
-            <div className="flex items-center gap-3">
-              <img
-                src={value}
-                alt="Selected scene"
-                className="h-14 w-20 rounded-sm object-cover"
-              />
-              <button
-                type="button"
-                onClick={() => clearManualSelection("scene")}
-                aria-label="Cancel scene selection"
-                title="Remove selection"
-                className="inline-flex h-7 w-7 items-center justify-center border border-[#514B37] text-[#D6AD42] transition hover:border-[#D6AD42] hover:bg-[#352D18]"
-              >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m18 6-12 12M6 6l12 12" /></svg>
-              </button>
+        <div className="space-y-3">
+          {value && (
+            <div className="flex items-center gap-3 border border-[#514B37] p-2">
+              <img src={getSceneUrl(value)} alt="Selected scene" className="h-14 w-20 rounded-sm object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold">{value.name || value.title || "Selected photo"}</p>
+                <button type="button" onClick={() => clearManualSelection("scene")} className="mt-1 text-[9px] uppercase tracking-wider text-[#D6AD42] hover:text-white">Remove selection</button>
+              </div>
+            </div>
+          )}
+          <p className="text-[9px] text-[#929083]">{sceneMediaLoading ? "Loading scene photos..." : `${mediaItems.length} scene photos available`}</p>
+          {mediaItems.length ? (
+            <div className="grid max-h-44 grid-cols-3 gap-2 overflow-y-auto">
+              {mediaItems.map((item, index) => (
+                <button key={item.id || item.file_path || index} type="button" onClick={() => updateManual("scene", item)} className={`relative overflow-hidden border text-left ${manual.scene === item ? "border-[#D6AD42]" : "border-[#38382D]"}`}>
+                  <img src={getSceneUrl(item)} alt={item.name || "Movie scene"} className="h-16 w-full object-cover" />
+                  <span className="block truncate px-1 py-1 text-[8px] text-[#D6AD42]">{item.name || item.title || `Photo ${index + 1}`}</span>
+                </button>
+              ))}
             </div>
           ) : (
-            <MediaSearch
-              type="scene"
-              placeholder="Search scene photo..."
-              search={search}
-              setSearch={setSearch}
-              results={results}
-              searching={searching}
-              onSearch={searchMedia}
-              onSelect={(item) => {
-                updateManual("scene", getSceneUrl(item));
-                setResults((prev) => ({ ...prev, scene: [] }));
-              }}
-            />
+            <p className="border border-dashed border-[#38382D] p-3 text-[10px] text-[#929083]">No scene photos found for this movie.</p>
           )}
         </div>
       );
     }
 
     if (clue.id === "song") {
+      const manualVideos = sceneMedia.videos;
       return (
-        <div>
+        <div className="space-y-3">
+          <div className="flex border border-[#38382D] bg-[#11120F] p-0.5 text-[9px]">
+            <button type="button" onClick={() => { setSpecialType("music"); updateManual("song", null); }} className={`flex-1 px-3 py-2 font-bold tracking-wide ${specialType === "music" ? "bg-[#D6AD42] text-[#10110E]" : "text-[#929083]"}`}>MUSIC</button>
+            <button type="button" onClick={() => { setSpecialType("video"); updateManual("song", null); }} className={`flex-1 px-3 py-2 font-bold tracking-wide ${specialType === "video" ? "bg-[#D6AD42] text-[#10110E]" : "text-[#929083]"}`}>TRAILER / VIDEO</button>
+          </div>
           {value ? (
-            <div className="flex items-center gap-3">
-              {value.artworkUrl && (
-                <img
-                  src={value.artworkUrl}
-                  alt=""
-                  className="h-10 w-10 rounded-sm object-cover"
-                />
-              )}
+            <div className="flex items-center gap-3 border border-[#514B37] p-2">
+              {specialType === "video" ? (
+                <div className="flex h-12 w-16 items-center justify-center bg-black text-[#D6AD42]">▶</div>
+              ) : value.artworkUrl ? (
+                <img src={value.artworkUrl} alt="" className="h-10 w-10 rounded-sm object-cover" />
+              ) : null}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold">{value.name}</p>
-                <p className="truncate text-[10px] text-[#929083]">
-                  {value.artist}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => clearManualSelection("song")}
-                  aria-label="Cancel song selection"
-                  title="Remove selection"
-                  className="mt-2 inline-flex h-7 w-7 items-center justify-center border border-[#514B37] text-[#D6AD42] transition hover:border-[#D6AD42] hover:bg-[#352D18]"
-                >
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m18 6-12 12M6 6l12 12" /></svg>
-                </button>
+                <p className="truncate text-xs font-semibold">{value.name || value.title || "Selected special hint"}</p>
+                {specialType === "music" && <p className="truncate text-[10px] text-[#929083]">{value.artist}</p>}
+                <button type="button" onClick={() => clearManualSelection("song")} className="mt-1 text-[9px] uppercase tracking-wider text-[#D6AD42] hover:text-white">Remove selection</button>
               </div>
+            </div>
+          ) : specialType === "video" ? (
+            <div className="space-y-2">
+              <p className="text-[9px] text-[#929083]">{sceneMediaLoading ? "Loading YouTube videos..." : `${manualVideos.length} YouTube videos available from TMDB`}</p>
+              {manualVideos.length ? (
+                <div className="grid max-h-36 grid-cols-2 gap-2 overflow-y-auto">
+                  {manualVideos.map((item, index) => (
+                    <button key={item.id || item.key || index} type="button" onClick={() => updateManual("song", item)} className="border border-[#38382D] bg-[#11120F] p-2 text-left hover:border-[#D6AD42]">
+                      <span className="block text-lg text-[#D6AD42]">▶</span>
+                      <span className="block truncate text-[9px] text-[#F1EEE5]">{item.name || item.title || `Video ${index + 1}`}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="border border-dashed border-[#38382D] p-3 text-[10px] text-[#929083]">No YouTube videos found for this movie. Choose Music or another movie.</p>
+              )}
             </div>
           ) : (
             <MediaSearch
@@ -803,8 +905,10 @@ export default function CluePreparationScreen({
                           : clue.type === "actor"
                             ? "Selected photo"
                             : clue.type === "image"
-                              ? "Selected frame"
-                              : "Audio selection"}
+                              ? "Selected photo"
+                              : clue.type === "special"
+                                ? "Music or trailer / video"
+                                : "Audio selection"}
                       </p>
 
                       {renderManualContent(clue)}

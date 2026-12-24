@@ -464,6 +464,7 @@ function App() {
           onRevealHint={handleRevealHint}
           onRequestBonus={handleRequestBonus}
           guessError={guessError}
+          roomCode={room.code}
         />
       );
     }
