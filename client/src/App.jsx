@@ -20,6 +20,23 @@ import GameOverScreen from "./components/GameOverScreen";
 
 const SELECTED_GAME = "dumb-charades";
 
+// Read invitation code from the URL
+function getInitialInviteCode() {
+  const pathMatch = window.location.pathname.match(
+    /^\/join\/([^/]+)\/?$/i
+  );
+
+  const params = new URLSearchParams(window.location.search);
+
+  return (
+    pathMatch?.[1] ||
+    params.get("code") ||
+    ""
+  )
+    .replace(/-/g, "")
+    .toUpperCase();
+}
+
 function App() {
   const [room, setRoom] = useState(null);
   const [myAnonId] = useState(() => getAnonId());
@@ -28,8 +45,15 @@ function App() {
   const [connectionError, setConnectionError] = useState("");
 
   // Navigation
-  const [screen, setScreen] = useState("home");
-  const [roomEntryMode, setRoomEntryMode] = useState("create");
+  const [inviteCode] = useState(() => getInitialInviteCode());
+
+  const [screen, setScreen] = useState(() =>
+    inviteCode ? "room-entry" : "home"
+  );
+
+  const [roomEntryMode, setRoomEntryMode] = useState(() =>
+    inviteCode ? "join" : "create"
+  );
 
   // Selected film
   const [selectedFilm, setSelectedFilm] = useState(null);
@@ -67,6 +91,15 @@ function App() {
       }
 
       setRoom(newRoom);
+
+      // Clear invitation URL after successfully joining
+      const isInviteUrl =
+        /^\/join\/[^/]+\/?$/i.test(window.location.pathname) ||
+        new URLSearchParams(window.location.search).has("code");
+
+      if (isInviteUrl) {
+        window.history.replaceState({}, "", "/");
+      }
 
       setScreen((currentScreen) =>
         currentScreen === "clue-preparation" &&
@@ -135,6 +168,11 @@ function App() {
     setSelectedFilm(null);
     setRoomEntryMode("create");
     setScreen("home");
+
+    // Remove invitation URL when leaving the join screen
+    if (window.location.pathname !== "/") {
+      window.history.replaceState({}, "", "/");
+    }
   }
 
   function handleContinueToHints(film) {
@@ -344,6 +382,7 @@ function App() {
         onJoinRoom={handleJoinRoom}
         onModeChange={setRoomEntryMode}
         onBack={handleBackToHome}
+        initialRoomCode={inviteCode}
       />
     );
   }

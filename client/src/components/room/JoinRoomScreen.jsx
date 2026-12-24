@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 
 const GAME_DETAILS = {
@@ -22,10 +23,13 @@ export default function JoinRoomScreen({
   selectedGame,
   onJoinRoom,
   onModeChange,
-  onBack
+  onBack,
+  initialRoomCode = ""
 }) {
   const [nickname, setNickname] = useState("");
-  const [roomCode, setRoomCode] = useState("");
+  const [roomCode, setRoomCode] = useState(
+    initialRoomCode.replace(/\s/g, "").toUpperCase()
+  );
   const [error, setError] = useState("");
 
   const game =
